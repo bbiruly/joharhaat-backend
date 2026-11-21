@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
 import { storePolicy } from '../config/store.js';
 import { assertVendorOnboardingOpen, assertVendorPayoutsEnabled } from './store-policy.js';
+import { shippingSeller } from './admin-fulfillment.rules.js';
 import { recalculateOrderCommissions } from './influencer-commission.service.js';
 import { ApiError } from '../utils/api-error.js';
 import { money } from '../utils/money.js';
@@ -427,17 +428,30 @@ export function assertVendorOrderTransition(input: { current: FulfillmentStatus;
 }
 export async function transitionOrder(userId: string, id: string, status: FulfillmentStatus, shipment: { carrierName?: string; carrierTrackingId?: string } = {}) {
   const vendor = await vendorFor(userId);
+  return transitionVendorOrderFor(vendor.id, userId, id, status, shipment, 'Updated by vendor.');
+}
+
+type OrderTransitionHook = (tx: Prisma.TransactionClient, change: { previous: FulfillmentStatus; next: FulfillmentStatus; orderId: string }) => Promise<void>;
+
+/**
+ * The one fulfilment state machine, shared by the vendor workspace and by
+ * Kolhan operations in the admin panel. `afterUpdate` runs inside the same
+ * transaction, so an admin audit row commits or rolls back with the change.
+ */
+export async function transitionVendorOrderFor(vendorId: string, actorUserId: string, id: string, status: FulfillmentStatus, shipment: { carrierName?: string; carrierTrackingId?: string }, note: string, afterUpdate?: OrderTransitionHook) {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM vendor_orders WHERE id = ${id} AND vendor_id = ${vendor.id} FOR UPDATE`);
-    const order = await tx.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { order: { select: { paymentStatus: true } } } });
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM vendor_orders WHERE id = ${id} AND vendor_id = ${vendorId} FOR UPDATE`);
+    const order = await tx.vendorOrder.findFirst({ where: { id, vendorId }, include: { order: { select: { paymentStatus: true } } } });
     if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND');
     assertVendorOrderTransition({ current: order.status, next: status, paymentStatus: order.order.paymentStatus, ...shipment });
-    const updated = await tx.vendorOrder.update({ where: { id }, data: { status, ...(status === FulfillmentStatus.DELIVERED ? { deliveredAt: new Date() } : {}), ...(status === FulfillmentStatus.SHIPPED ? { carrierName: shipment.carrierName!.trim(), carrierTrackingId: shipment.carrierTrackingId!.trim() } : {}), statusLogs: { create: { status, actorUserId: userId, note: status === FulfillmentStatus.SHIPPED ? `Carrier: ${shipment.carrierName!.trim()}; tracking: ${shipment.carrierTrackingId!.trim()}` : 'Updated by vendor.' } } }, include: { items: true, statusLogs: true } });
+    const updated = await tx.vendorOrder.update({ where: { id }, data: { status, ...(status === FulfillmentStatus.DELIVERED ? { deliveredAt: new Date() } : {}), ...(status === FulfillmentStatus.SHIPPED ? { carrierName: shipment.carrierName!.trim(), carrierTrackingId: shipment.carrierTrackingId!.trim() } : {}), statusLogs: { create: { status, actorUserId, note: status === FulfillmentStatus.SHIPPED ? `Carrier: ${shipment.carrierName!.trim()}; tracking: ${shipment.carrierTrackingId!.trim()}` : note } } }, include: { items: true, statusLogs: true } });
     await recalculateOrderCommissions(tx, order.orderId);
+    if (afterUpdate) await afterUpdate(tx, { previous: order.status, next: status, orderId: order.orderId });
     return updated;
   });
 }
-export async function shippingLabel(userId: string, id: string) { const vendor = await vendorFor(userId); const order = await prisma.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { items: true, order: true } }); if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND'); return { trackingId: order.trackingId, carrierName: order.carrierName, carrierTrackingId: order.carrierTrackingId, vendor: vendor.businessName, recipientName: order.order.recipientName, recipientMobile: order.order.recipientMobile, addressLine1: order.order.addressLine1, addressLine2: order.order.addressLine2, district: order.order.district, state: order.order.recipientState, postalCode: order.order.postalCode, items: order.items }; }
+export async function shippingLabel(userId: string, id: string) { const vendor = await vendorFor(userId); return shippingLabelFor(vendor, id); }
+export async function shippingLabelFor(vendor: { id: string; businessName: string }, id: string) { const order = await prisma.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { items: true, order: true } }); if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND'); return { trackingId: order.trackingId, carrierName: order.carrierName, carrierTrackingId: order.carrierTrackingId, vendor: vendor.businessName, seller: shippingSeller(env, vendor.businessName), recipientName: order.order.recipientName, recipientMobile: order.order.recipientMobile, addressLine1: order.order.addressLine1, addressLine2: order.order.addressLine2, district: order.order.district, state: order.order.recipientState, postalCode: order.order.postalCode, items: order.items }; }
 export async function requestPayout(userId: string) {
   assertVendorPayoutsEnabled(storePolicy);
   const vendor = await vendorFor(userId);

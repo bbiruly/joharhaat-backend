@@ -241,6 +241,8 @@ apiRouter.get('/admin/district-analytics', authenticate, authorize(UserRole.ADMI
 apiRouter.get('/admin/product-analytics-export.csv', authenticate, authorize(UserRole.ADMIN), asyncHandler(advancedAnalyticsController.csv));
 apiRouter.post('/system/analytics/aggregate', optionalSystemKey, authenticate, authorize(UserRole.SYSTEM), asyncHandler(advancedAnalyticsController.aggregate));
 apiRouter.get('/admin/orders', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.orders));
+apiRouter.post('/admin/orders/:id/fulfillment', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams, body: z.object({ status: z.enum(['PACKED','SHIPPED','DELIVERED','RTO','CANCELLED']), carrierName: z.string().trim().min(1).max(100).optional(), carrierTrackingId: z.string().trim().min(1).max(120).optional() }).strict() })), asyncHandler(adminController.fulfillOrder));
+apiRouter.get('/admin/orders/:id/shipping-label', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams })), asyncHandler(adminController.houseShippingLabel));
 apiRouter.post('/admin/orders/:id/correct-status', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:z.object({status:z.enum(['PENDING','PACKED','SHIPPED','DELIVERED','RTO','CANCELLED']),reason:z.string().trim().min(5).max(1000)})})), asyncHandler(adminController.correctOrderStatus));
 apiRouter.get('/admin/payouts', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.payouts));
 apiRouter.post('/admin/payouts/requests/:id/process', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: z.object({}).optional() })), asyncHandler(adminController.processPayoutRequest));

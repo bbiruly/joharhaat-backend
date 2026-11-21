@@ -428,6 +428,7 @@ export const ADMIN_EVENTS = entry({
   PAYROLL_PAID: { code: 'A047', en: 'Payroll marked as paid', hi: 'वेतन भुगतान दर्ज किया गया' },
   EMPLOYEE_GOAL_SAVED: { code: 'A048', en: 'Employee goal saved', hi: 'कर्मचारी लक्ष्य सहेजा गया' },
   EMPLOYEE_REVIEW_RECORDED: { code: 'A049', en: 'Employee performance review recorded', hi: 'कर्मचारी प्रदर्शन समीक्षा दर्ज की गई' },
+  ORDER_FULFILLMENT_UPDATED: { code: 'A050', en: 'Order fulfilment updated by operations', hi: 'ऑपरेशंस ने ऑर्डर की डिलीवरी स्थिति बदली' },
 });
 
 /* ------------------------------------------------------------------ lookup */

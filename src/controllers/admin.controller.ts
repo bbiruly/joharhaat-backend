@@ -8,6 +8,7 @@ import * as adminCoupon from '../services/admin-coupon.service.js';
 import * as adminReview from '../services/admin-review.service.js';
 import * as adminCategory from '../services/admin-category.service.js';
 import * as brandService from '../services/brand.service.js';
+import * as adminFulfillment from '../services/admin-fulfillment.service.js';
 import * as adminHomepageVideo from '../services/admin-homepage-video.service.js';
 import * as influencerCommission from '../services/influencer-commission.service.js';
 import * as adminPayout from '../services/admin-payout.service.js';
@@ -23,6 +24,8 @@ export const categories: RequestHandler = async (req, res) => res.json({ data: a
 export const createCategory: RequestHandler = async (req, res) => res.status(201).json({ data: await adminCategory.createCategory(req.auth!.userId, req.requestId, req.body) });
 export const updateCategory: RequestHandler = async (req, res) => res.json({ data: await adminCategory.updateCategory(req.auth!.userId, String(req.params.id), req.requestId, req.body) });
 export const setCategoryActive: RequestHandler = async (req, res) => res.json({ data: await adminCategory.setCategoryActive(req.auth!.userId, String(req.params.id), req.requestId, req.body.isActive) });
+export const fulfillOrder: RequestHandler = async (req, res) => res.json({ data: await adminFulfillment.fulfillOrder(req.auth!.userId, req.requestId, String(req.params.id), req.body.status as FulfillmentStatus, { carrierName: req.body.carrierName, carrierTrackingId: req.body.carrierTrackingId }) });
+export const houseShippingLabel: RequestHandler = async (req, res) => res.json({ data: await adminFulfillment.houseShippingLabel(req.auth!.userId, String(req.params.id)) });
 export const brands: RequestHandler = async (req, res) => res.json({ data: await brandService.adminBrands(req.auth!.userId) });
 export const createBrand: RequestHandler = async (req, res) => res.status(201).json({ data: await brandService.createBrand(req.auth!.userId, req.requestId, req.body) });
 export const updateBrand: RequestHandler = async (req, res) => res.json({ data: await brandService.updateBrand(req.auth!.userId, String(req.params.id), req.requestId, req.body) });
