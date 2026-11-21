@@ -428,6 +428,10 @@ export const ADMIN_EVENTS = entry({
   PAYROLL_PAID: { code: 'A047', en: 'Payroll marked as paid', hi: 'वेतन भुगतान दर्ज किया गया' },
   EMPLOYEE_GOAL_SAVED: { code: 'A048', en: 'Employee goal saved', hi: 'कर्मचारी लक्ष्य सहेजा गया' },
   EMPLOYEE_REVIEW_RECORDED: { code: 'A049', en: 'Employee performance review recorded', hi: 'कर्मचारी प्रदर्शन समीक्षा दर्ज की गई' },
+  CATALOG_PRODUCT_CREATED: { code: 'A051', en: 'Product created by operations', hi: 'ऑपरेशंस ने उत्पाद बनाया' },
+  CATALOG_PRODUCT_UPDATED: { code: 'A052', en: 'Product edited by operations', hi: 'ऑपरेशंस ने उत्पाद बदला' },
+  CATALOG_PRODUCT_STATE_CHANGED: { code: 'A053', en: 'Product published, unpublished or archived by operations', hi: 'ऑपरेशंस ने उत्पाद प्रकाशित, अप्रकाशित या संग्रहीत किया' },
+  CATALOG_STOCK_UPDATED: { code: 'A054', en: 'Stock updated by operations', hi: 'ऑपरेशंस ने स्टॉक बदला' },
   ORDER_FULFILLMENT_UPDATED: { code: 'A050', en: 'Order fulfilment updated by operations', hi: 'ऑपरेशंस ने ऑर्डर की डिलीवरी स्थिति बदली' },
 });
 
