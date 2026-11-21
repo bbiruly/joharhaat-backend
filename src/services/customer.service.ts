@@ -1,5 +1,7 @@
-import { CartAbandonmentStatus, Prisma, VerificationStatus } from '../generated/prisma/client.js';
+import { CartAbandonmentStatus, Prisma } from '../generated/prisma/client.js';
 import { prisma } from '../db/prisma.js';
+import { storePolicy } from '../config/store.js';
+import { isSellableVendor } from './store-policy.js';
 import { ApiError } from '../utils/api-error.js';
 import { addressDeletionPlan } from './customer-rules.js';
 
@@ -46,7 +48,7 @@ async function activeCart(userId: string) { const existing = await prisma.cart.f
 export const getCart = activeCart;
 export async function addCartItem(userId: string, variantId: string, quantity: number) {
   const variant = await prisma.productVariant.findUnique({ where: { id: variantId }, include: { product: { include: { vendor: true } } } });
-  if (!variant || !variant.isActive || !variant.product.isPublished || variant.product.vendor.verificationStatus !== VerificationStatus.VERIFIED) throw new ApiError(422, 'Product variant is unavailable.', 'VARIANT_UNAVAILABLE');
+  if (!variant || !variant.isActive || !variant.product.isPublished || !isSellableVendor(storePolicy, variant.product.vendor)) throw new ApiError(422, 'Product variant is unavailable.', 'VARIANT_UNAVAILABLE');
   if (variant.stock < quantity) throw new ApiError(409, `Only ${variant.stock} item(s) are available.`, 'INSUFFICIENT_STOCK');
   const cart = await activeCart(userId);
   const existing = cart.items.find((item) => item.variantId === variantId);

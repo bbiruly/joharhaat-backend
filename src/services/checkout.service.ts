@@ -4,10 +4,11 @@ import {
   FulfillmentStatus,
   NotificationType,
   Prisma,
-  VerificationStatus,
 } from '../generated/prisma/client.js';
 import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import { storePolicy } from '../config/store.js';
+import { isSellableVendor, platformCommissionRate } from './store-policy.js';
 import type { CheckoutInput } from '../schemas/checkout.schema.js';
 import { ApiError } from '../utils/api-error.js';
 import { allocateMoney, money, sumMoney } from '../utils/money.js';
@@ -157,7 +158,7 @@ export async function quoteCheckout(customerId: string, couponCode?: string, add
     if (!cart || !cart.items.length) throw new ApiError(422, 'Your cart is empty.', 'EMPTY_CART');
     const items = cart.items.map((item) => {
       const { variant } = item;
-      if (!variant.isActive || !variant.product.isPublished || variant.product.vendor.verificationStatus !== VerificationStatus.VERIFIED || variant.stock < item.quantity) throw new ApiError(409, `${variant.product.name} is unavailable or has insufficient stock.`, 'CART_CHANGED');
+      if (!variant.isActive || !variant.product.isPublished || !isSellableVendor(storePolicy, variant.product.vendor) || variant.stock < item.quantity) throw new ApiError(409, `${variant.product.name} is unavailable or has insufficient stock.`, 'CART_CHANGED');
       const tax = requireProductTaxConfiguration(variant.product.name, variant.product.taxHsnCode, variant.product.gstRate);
       return { cartItemId: item.id, productId: variant.productId, variantId: variant.id, productName: variant.product.name, variantLabel: variant.label, vendorName: variant.product.vendor.businessName, quantity: item.quantity, stock: variant.stock, unitPrice: money(variant.price), lineTotal: money(variant.price.mul(item.quantity)), taxHsnCode: tax.hsnCode, gstRate: tax.rate };
     });
@@ -238,7 +239,7 @@ export async function processCheckout(customerId: string, idempotencyKey: string
 
     const lines = variants.map((variant) => {
       const quantity = requested.get(variant.id)!;
-      if (!variant.isActive || !variant.product.isPublished || variant.product.vendor.verificationStatus !== VerificationStatus.VERIFIED) {
+      if (!variant.isActive || !variant.product.isPublished || !isSellableVendor(storePolicy, variant.product.vendor)) {
         throw new ApiError(422, `${variant.product.name} is not available for checkout.`, 'PRODUCT_UNAVAILABLE');
       }
       if (variant.stock < quantity) throw new ApiError(409, `Only ${variant.stock} unit(s) of ${variant.product.name} (${variant.label}) remain.`, 'INSUFFICIENT_STOCK');
@@ -316,7 +317,7 @@ export async function processCheckout(customerId: string, idempotencyKey: string
     const outboxIds: string[] = [];
     const commissionConsignments: { id: string; productSubtotal: Prisma.Decimal; allocatedDiscount: Prisma.Decimal }[] = [];
     for (const [index, group] of groups.entries()) {
-      const commission = money(group.gmv.mul(env.ADMIN_COMMISSION_RATE));
+      const commission = money(group.gmv.mul(platformCommissionRate(storePolicy, env.ADMIN_COMMISSION_RATE)));
       const vendorOrder = await tx.vendorOrder.create({
         data: {
           orderId: order.id,

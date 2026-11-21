@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { FulfillmentStatus, JharkhandDistrict, ModerationStatus, PayoutRequestStatus, Prisma, ProductLifecycleStatus, ReservationStatus, VerificationStatus } from '../generated/prisma/client.js';
 import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import { storePolicy } from '../config/store.js';
+import { assertVendorOnboardingOpen, assertVendorPayoutsEnabled } from './store-policy.js';
 import { recalculateOrderCommissions } from './influencer-commission.service.js';
 import { ApiError } from '../utils/api-error.js';
 import { money } from '../utils/money.js';
@@ -437,6 +439,7 @@ export async function transitionOrder(userId: string, id: string, status: Fulfil
 }
 export async function shippingLabel(userId: string, id: string) { const vendor = await vendorFor(userId); const order = await prisma.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { items: true, order: true } }); if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND'); return { trackingId: order.trackingId, carrierName: order.carrierName, carrierTrackingId: order.carrierTrackingId, vendor: vendor.businessName, recipientName: order.order.recipientName, recipientMobile: order.order.recipientMobile, addressLine1: order.order.addressLine1, addressLine2: order.order.addressLine2, district: order.order.district, state: order.order.recipientState, postalCode: order.order.postalCode, items: order.items }; }
 export async function requestPayout(userId: string) {
+  assertVendorPayoutsEnabled(storePolicy);
   const vendor = await vendorFor(userId);
   const approvedDestination = await prisma.vendorApplication.findFirst({ where: { ownerUserId: userId, status: ModerationStatus.APPROVED }, select: { id: true } });
   if (!approvedDestination) throw new ApiError(422, 'An approved payout destination is required.', 'PAYOUT_DESTINATION_REQUIRED');
@@ -452,6 +455,7 @@ export async function requestPayout(userId: string) {
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 export async function submitApplication(userId: string, input: any) {
+  assertVendorOnboardingOpen(storePolicy);
   const existing = await prisma.vendorApplication.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { documents: true } });
   if (existing) {
     if (existing.ownerUserId !== userId) throw new ApiError(409, 'This application key belongs to another account.', 'APPLICATION_KEY_CONFLICT');

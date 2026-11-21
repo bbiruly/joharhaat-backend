@@ -1,6 +1,8 @@
-import { Prisma, VerificationStatus } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import { storePolicy } from '../config/store.js';
+import { sellableVendorWhere, type StorePolicy } from './store-policy.js';
 import type { ProductSearchInput } from '../schemas/product-search.schema.js';
 import { pagination } from '../utils/pagination.js';
 
@@ -9,10 +11,11 @@ export type PublicCatalogVariantFilter = Pick<Prisma.ProductVariantWhereInput, '
 
 export function buildPublicCatalogProductWhere(
   matchingVariant: PublicCatalogVariantFilter,
+  policy: StorePolicy = storePolicy,
 ): Prisma.ProductWhereInput {
   return {
     isPublished: true,
-    vendor: { verificationStatus: VerificationStatus.VERIFIED },
+    vendor: sellableVendorWhere(policy),
     variants: { some: matchingVariant },
   };
 }

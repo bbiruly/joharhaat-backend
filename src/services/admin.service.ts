@@ -1,6 +1,8 @@
 import { AdminTeamRole, FulfillmentStatus, JharkhandDistrict, LedgerType, ModerationStatus, Prisma, ProductLifecycleStatus, UserRole, VerificationStatus, WeeklyHaatDay } from '../generated/prisma/client.js';
 import { COMMERCE } from '../config/constants.js';
 import { prisma } from '../db/prisma.js';
+import { storePolicy } from '../config/store.js';
+import { assertVendorOnboardingOpen } from './store-policy.js';
 import { ApiError } from '../utils/api-error.js';
 import { privateDownloadUrl } from './storage.service.js';
 import { codeOf, type StatusEvent } from '../config/status-codes.js';
@@ -579,6 +581,7 @@ export function assertApprovalEligible(input: { ownerHasPassword: boolean; msmeO
 export async function moderate(actorId: string, requestId: string | undefined, id: string, status: ModerationStatus, reason?: string) {
   await adminAccess(actorId, 'moderation:manage');
   if ((status === ModerationStatus.HOLD || status === ModerationStatus.REJECTED) && !reason?.trim()) throw new ApiError(422, 'A reason is required for hold or rejection.', 'REASON_REQUIRED');
+  if (status === ModerationStatus.APPROVED) assertVendorOnboardingOpen(storePolicy);
   return prisma.$transaction(async (tx) => {
     const application = await tx.vendorApplication.findUnique({ where: { id }, include: { documents: true } });
     if (!application) throw new ApiError(404, 'Vendor application was not found.', 'APPLICATION_NOT_FOUND');

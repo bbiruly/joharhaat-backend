@@ -2,9 +2,13 @@ import { createServer } from 'node:http';
 import { env } from './config/env.js';
 import { disconnectPrisma } from './db/prisma.js';
 import { createApp } from './app.js';
+import { storePolicy } from './config/store.js';
 
 const server = createServer(createApp());
-server.listen(env.PORT, () => console.info(`JoharHaat API listening on port ${env.PORT}`));
+server.listen(env.PORT, () => console.info(`JoharHaat API listening on port ${env.PORT} (${storePolicy.mode})`));
+if (storePolicy.mode === 'SINGLE_BRAND' && !storePolicy.houseVendorId) {
+  console.warn('STORE_MODE is SINGLE_BRAND but HOUSE_VENDOR_ID is not set: vendor onboarding stays open and every verified vendor can sell until it is.');
+}
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
