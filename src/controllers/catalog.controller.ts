@@ -4,6 +4,8 @@ import { storePolicy } from '../config/store.js';
 import { sellableVendorWhere } from '../services/store-policy.js';
 import { publicBrandCategorySelect } from '../services/brand.rules.js';
 import { listPublicBrands, publicBrand } from '../services/brand.service.js';
+import { publicStoreConfig } from '../services/store-policy.js';
+import { env } from '../config/env.js';
 import { ApiError } from '../utils/api-error.js';
 import { homepageVideoPublic } from '../services/admin-homepage-video.service.js';
 import { listPublicEndorsements } from '../services/featured-endorsement.service.js';
@@ -16,3 +18,4 @@ export const haats: RequestHandler = async (_req, res) => { const now = new Date
 export const homepageVideo: RequestHandler = async (_req, res) => res.json({ data: await homepageVideoPublic() });
 export const featuredEndorsements: RequestHandler = async (_req, res) => res.json({ data: await listPublicEndorsements() });
 export const product: RequestHandler = async (req, res) => { const item = await prisma.product.findFirst({ where: { OR: [{ id: String(req.params.id) }, { slug: String(req.params.id) }], isPublished: true, vendor: sellableVendorWhere(storePolicy) }, include: { variants: { where: { isActive: true }, orderBy: { price: 'asc' } }, category: { select: publicBrandCategorySelect }, vendor: { select: { id: true, businessName: true, shgGroupName: true, district: true } }, weeklyHaat: true, media: { orderBy: [{ isCover: 'desc' }, { sortOrder: 'asc' }], select: { id: true, url: true, altText: true, isCover: true, sortOrder: true, width: true, height: true } } } }); if (!item) throw new ApiError(404, 'Product was not found.', 'PRODUCT_NOT_FOUND'); const { ratingFor } = await import('../services/review.service.js'); res.json({ data: { ...item, rating: await ratingFor(item.id) } }); };
+export const store: RequestHandler = async (_req, res) => res.json({ data: publicStoreConfig(storePolicy, env.STORE_NAME) });

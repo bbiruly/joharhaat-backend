@@ -109,6 +109,7 @@ apiRouter.get('/health/ready', asyncHandler(async (_request, response) => {
 
 apiRouter.get('/products/search', searchLimiter, validate(z.object({ query: productSearchQuerySchema })), asyncHandler(productSearchController));
 apiRouter.get('/categories', asyncHandler(catalogController.categories));
+apiRouter.get('/store', asyncHandler(catalogController.store));
 apiRouter.get('/brands', asyncHandler(catalogController.brands));
 apiRouter.get('/brands/:slug', asyncHandler(catalogController.brand));
 apiRouter.get('/districts', asyncHandler(catalogController.districts));

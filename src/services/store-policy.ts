@@ -66,3 +66,11 @@ export function isSellableVendor(policy: StorePolicy, vendor: { id: string; veri
   if (vendor.verificationStatus !== VerificationStatus.VERIFIED) return false;
   return !(policy.mode === 'SINGLE_BRAND' && policy.houseVendorId && vendor.id !== policy.houseVendorId);
 }
+
+/**
+ * What the web app may know about the store: enough to show or hide
+ * marketplace-only screens. The house vendor's id is not exposed.
+ */
+export function publicStoreConfig(policy: StorePolicy, name: string) {
+  return { mode: policy.mode, name, houseVendorConfigured: policy.houseVendorId !== null };
+}
