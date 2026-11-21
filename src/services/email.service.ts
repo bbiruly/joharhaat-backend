@@ -7,15 +7,23 @@ type Payload = Record<string, unknown>;
 const resend = new Resend(env.RESEND_API_KEY);
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[character]!);
 
+/** Customer-facing store name in every email. STORE_NAME defaults to Kolhan. */
+const store = () => escape(env.STORE_NAME);
+
+export function passwordResetSubject() {
+  return `Reset your ${env.STORE_NAME} password`;
+}
+
 export function renderEmail(template: Template, payload: Payload) {
   const name = escape(payload.name || 'Customer');
+  const plainName = String(payload.name || 'Customer');
   if (template === 'password-reset') {
     const url = `${env.FRONTEND_BASE_URL.replace(/\/$/, '')}/account?mode=reset&resetToken=${encodeURIComponent(String(payload.token))}`;
-    return { subject: 'Reset your JoharHaat password', html: `<p>Johar ${name},</p><p><a href="${url}">Reset your password</a>. This link expires in ${escape(payload.expiresMinutes)} minutes.</p>`, text: `Johar ${String(payload.name || 'Customer')}, reset your password: ${url}. This link expires in ${payload.expiresMinutes} minutes.` };
+    return { subject: passwordResetSubject(), html: `<p>Hello ${name},</p><p><a href="${url}">Reset your ${store()} password</a>. This link expires in ${escape(payload.expiresMinutes)} minutes.</p>`, text: `Hello ${plainName}, reset your ${env.STORE_NAME} password: ${url}. This link expires in ${payload.expiresMinutes} minutes.` };
   }
-  if (template === 'order-paid') return { subject: `Payment confirmed for ${escape(payload.orderNumber)}`, html: `<p>Johar ${name},</p><p>Your payment for order ${escape(payload.orderNumber)} is confirmed.</p>`, text: `Payment for order ${payload.orderNumber} is confirmed.` };
-  if (template === 'payment-failed') return { subject: `Payment needs attention for ${escape(payload.orderNumber)}`, html: `<p>Johar ${name},</p><p>Your payment was not completed. You can safely retry from your order page.</p>`, text: `Payment for ${payload.orderNumber} was not completed. You can safely retry.` };
-  return { subject: `New JoharHaat order ${escape(payload.orderNumber)}`, html: `<p>Johar ${name},</p><p>You have a new order ${escape(payload.orderNumber)}.</p>`, text: `You have a new JoharHaat order ${payload.orderNumber}.` };
+  if (template === 'order-paid') return { subject: `${env.STORE_NAME}: payment confirmed for ${escape(payload.orderNumber)}`, html: `<p>Hello ${name},</p><p>Your payment for ${store()} order ${escape(payload.orderNumber)} is confirmed.</p>`, text: `Hello ${plainName}, payment for ${env.STORE_NAME} order ${payload.orderNumber} is confirmed.` };
+  if (template === 'payment-failed') return { subject: `${env.STORE_NAME}: payment needs attention for ${escape(payload.orderNumber)}`, html: `<p>Hello ${name},</p><p>Your payment for ${store()} order ${escape(payload.orderNumber)} was not completed. You can safely retry from your order page.</p>`, text: `Hello ${plainName}, payment for ${env.STORE_NAME} order ${payload.orderNumber} was not completed. You can safely retry.` };
+  return { subject: `New ${env.STORE_NAME} order ${escape(payload.orderNumber)}`, html: `<p>Hello ${name},</p><p>You have a new ${store()} order ${escape(payload.orderNumber)}.</p>`, text: `You have a new ${env.STORE_NAME} order ${payload.orderNumber}.` };
 }
 
 export async function dispatchEmailOutbox(limit = 50) {

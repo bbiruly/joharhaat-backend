@@ -5,7 +5,7 @@ import { createApp } from './app.js';
 import { storePolicy } from './config/store.js';
 
 const server = createServer(createApp());
-server.listen(env.PORT, () => console.info(`JoharHaat API listening on port ${env.PORT} (${storePolicy.mode})`));
+server.listen(env.PORT, () => console.info(`${env.STORE_NAME} API listening on port ${env.PORT} (${storePolicy.mode})`));
 if (storePolicy.mode === 'SINGLE_BRAND' && !storePolicy.houseVendorId) {
   console.warn('STORE_MODE is SINGLE_BRAND but HOUSE_VENDOR_ID is not set: vendor onboarding stays open and every verified vendor can sell until it is.');
 }
