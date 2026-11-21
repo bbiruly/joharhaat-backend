@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
 import { storePolicy } from '../config/store.js';
 import { sellableVendorWhere, type StorePolicy } from './store-policy.js';
+import { brandProductWhere, publicBrandCategorySelect } from './brand.rules.js';
 import type { ProductSearchInput } from '../schemas/product-search.schema.js';
 import { pagination } from '../utils/pagination.js';
 
@@ -43,6 +44,7 @@ export async function searchProducts(input: ProductSearchInput) {
     ...(input.district ? { district: input.district } : {}),
     ...(input.haatDay ? { weeklyHaatDay: input.haatDay } : {}),
     ...text,
+    AND: [...(input.brand ? [brandProductWhere(input.brand)] : [])],
   };
   const orderBy: Prisma.ProductOrderByWithRelationInput = input.sort === 'price_asc' ? { minPrice: 'asc' }
     : input.sort === 'price_desc' ? { minPrice: 'desc' }
@@ -55,7 +57,7 @@ export async function searchProducts(input: ProductSearchInput) {
       skip,
       take: pageSize,
       include: {
-        category: { select: { id: true, name: true, slug: true } },
+        category: { select: publicBrandCategorySelect },
         vendor: { select: { id: true, businessName: true, shgGroupName: true, district: true } },
         weeklyHaat: { select: { id: true, name: true, day: true, isLive: true } },
         variants: { where: matchingVariant, orderBy: { price: 'asc' } },

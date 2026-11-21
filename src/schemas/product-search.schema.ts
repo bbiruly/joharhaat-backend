@@ -6,6 +6,7 @@ const optionalMoney = z.preprocess((value) => value === '' || value === undefine
 export const productSearchQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   category: z.string().trim().max(80).optional(),
+  brand: z.string().trim().max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
   minPrice: optionalMoney,
   maxPrice: optionalMoney,
   district: z.enum(JharkhandDistrict).optional(),

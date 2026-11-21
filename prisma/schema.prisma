@@ -403,13 +403,42 @@ model Category {
   displayOrder         Int                   @default(0) @map("display_order")
   isFeatured           Boolean               @default(false) @map("is_featured")
   isActive             Boolean               @default(true) @map("is_active")
+  /// The Kolhan brand (Fuzz Beauty Bar, Safai+, or Kolhan itself for
+  /// cross-brand sets) that sells this category. Products take their brand
+  /// from their category. Null for legacy marketplace categories.
+  brandId              String?               @map("brand_id")
   createdAt            DateTime              @default(now()) @map("created_at")
   updatedAt            DateTime              @updatedAt @map("updated_at")
+  brand                Brand?                @relation(fields: [brandId], references: [id], onDelete: Restrict)
   products             Product[]
   managedHaatOverrides ManagedHaatOverride[]
 
   @@index([isActive, displayOrder])
+  @@index([brandId])
   @@map("categories")
+}
+
+/// Kolhan is the parent brand; Fuzz Beauty Bar and Safai+ are its sub-brands.
+/// One level only: a brand with a parent cannot itself be a parent.
+model Brand {
+  id            String     @id @default(cuid())
+  slug          String     @unique
+  name          String
+  nameHi        String?    @map("name_hi")
+  description   String?
+  descriptionHi String?    @map("description_hi")
+  parentId      String?    @map("parent_id")
+  displayOrder  Int        @default(0) @map("display_order")
+  isActive      Boolean    @default(true) @map("is_active")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+  parent        Brand?     @relation("BrandFamily", fields: [parentId], references: [id], onDelete: Restrict)
+  children      Brand[]    @relation("BrandFamily")
+  categories    Category[]
+
+  @@index([isActive, displayOrder])
+  @@index([parentId])
+  @@map("brands")
 }
 
 model WeeklyHaat {

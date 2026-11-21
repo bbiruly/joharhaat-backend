@@ -257,6 +257,18 @@ export const CATALOG_EVENTS = entry({
     hi: 'उत्पाद श्रेणी हटाई गई',
     severity: AdminNotificationSeverity.WARNING,
   },
+  BRAND_CREATED: {
+    code: 'C013',
+    en: 'Brand created',
+    hi: 'ब्रांड बनाया गया',
+    category: AdminNotificationCategory.PRODUCT,
+  },
+  BRAND_UPDATED: {
+    code: 'C014',
+    en: 'Brand updated',
+    hi: 'ब्रांड बदला गया',
+    category: AdminNotificationCategory.PRODUCT,
+  },
   PRODUCT_TAX_UPDATED: {
     code: 'C012',
     en: 'Product tax classification updated',
