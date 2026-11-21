@@ -21,6 +21,7 @@
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "prisma db seed",
+    "admin:create": "tsx prisma/create-admin.ts",
     "prisma:studio": "prisma studio",
     "lint": "oxlint src tests",
     "verify": "pnpm prisma:generate && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
