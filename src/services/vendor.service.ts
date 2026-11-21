@@ -6,6 +6,7 @@ import { storePolicy } from '../config/store.js';
 import { assertVendorOnboardingOpen, assertVendorPayoutsEnabled } from './store-policy.js';
 import { shippingSeller } from './admin-fulfillment.rules.js';
 import { assertExistingMediaUnchanged } from './admin-catalog.rules.js';
+import { assertVariantPricing } from './product-declarations.rules.js';
 import { recalculateOrderCommissions } from './influencer-commission.service.js';
 import { ApiError } from '../utils/api-error.js';
 import { money } from '../utils/money.js';
@@ -47,7 +48,10 @@ export interface ProductInput {
   district?: JharkhandDistrict; weeklyHaatId?: string; materials?: string; dimensions?: string;
   careInstructions?: string; dispatchEstimate?: string; returnPolicy?: string;
   submitForReview?: boolean;
-  variants: { sku: string; label: string; price: number; stock: number }[];
+  /** Packaged-goods declarations. Undefined leaves a stored value as it is; null clears it. */
+  ingredients?: string | null; howToUse?: string | null; safetyWarnings?: string | null; shelfLife?: string | null;
+  countryOfOrigin?: string | null; manufacturerName?: string | null; manufacturerAddress?: string | null; customerCare?: string | null;
+  variants: { sku: string; label: string; price: number; stock: number; mrp?: number | null; netQuantity?: string | null }[];
   media?: { objectKey: string; url: string; mimeType: string; altText: string; sortOrder: number; isCover: boolean; width?: number; height?: number }[];
 }
 
@@ -285,6 +289,26 @@ export async function createProduct(userId: string, input: ProductInput) {
   });
 }
 
+const declarationFields = ['ingredients', 'howToUse', 'safetyWarnings', 'shelfLife', 'countryOfOrigin', 'manufacturerName', 'manufacturerAddress', 'customerCare'] as const;
+
+/** Declaration columns to write: trimmed text, null when cleared, absent when not sent. */
+function declarationData(input: Pick<ProductInput, (typeof declarationFields)[number]>) {
+  const data: Partial<Record<(typeof declarationFields)[number], string | null>> = {};
+  for (const field of declarationFields) {
+    const value = input[field];
+    if (value !== undefined) data[field] = value?.trim() || null;
+  }
+  return data;
+}
+
+/** Variant MRP and net quantity to write, with the same undefined/null rule. */
+function variantDeclarationData(variant: { mrp?: number | null; netQuantity?: string | null }) {
+  return {
+    ...(variant.mrp !== undefined ? { mrp: variant.mrp === null ? null : new Prisma.Decimal(variant.mrp) } : {}),
+    ...(variant.netQuantity !== undefined ? { netQuantity: variant.netQuantity?.trim() || null } : {}),
+  };
+}
+
 export interface ProductSaveState {
   lifecycleStatus: ProductLifecycleStatus;
   isPublished: boolean;
@@ -303,6 +327,7 @@ export interface ProductSaveState {
  */
 export async function createProductFor(vendorId: string, input: ProductInput, state: ProductSaveState, confirmUploadsAs?: string) {
   if (!input.variants.length) throw new ApiError(422, 'At least one variant is required.', 'VARIANT_REQUIRED');
+  assertVariantPricing(input.variants);
   if (new Set(input.variants.map((item) => item.sku.toUpperCase())).size !== input.variants.length) throw new ApiError(422, 'Every variant SKU must be unique.', 'DUPLICATE_SKU');
   const duplicate = await prisma.product.findFirst({ where: { vendorId, name: { equals: input.name, mode: 'insensitive' }, lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED } } });
   if (duplicate) throw new ApiError(409, 'A product with this name already exists. Edit or duplicate the existing listing.', 'DUPLICATE_PRODUCT');
@@ -310,7 +335,7 @@ export async function createProductFor(vendorId: string, input: ProductInput, st
   const minPrice = Math.min(...input.variants.map((item) => item.price));
   if (confirmUploadsAs) for (const item of input.media ?? []) await objectStorage.confirmUpload(item.objectKey, confirmUploadsAs);
   const media = input.media?.map((item) => ({ ...item, url: publicMediaUrl(item.objectKey) }));
-  return prisma.product.create({ data: { vendorId, categoryId: input.categoryId, name: input.name, slug: input.slug, description: input.description, artisanStory: input.artisanStory ?? null, district: placement.district, weeklyHaatId: placement.weeklyHaatId, weeklyHaatDay: placement.weeklyHaatDay, minPrice, ...state, materials: input.materials ?? null, dimensions: input.dimensions ?? null, careInstructions: input.careInstructions ?? null, dispatchEstimate: input.dispatchEstimate ?? null, returnPolicy: input.returnPolicy ?? null, variants: { create: input.variants.map((item) => ({ ...item, sku: item.sku.toUpperCase(), lowStock: item.stock < env.LOW_STOCK_THRESHOLD })) }, ...(media?.length ? { media: { create: media } } : {}) }, include: productInclude });
+  return prisma.product.create({ data: { vendorId, categoryId: input.categoryId, name: input.name, slug: input.slug, description: input.description, artisanStory: input.artisanStory ?? null, district: placement.district, weeklyHaatId: placement.weeklyHaatId, weeklyHaatDay: placement.weeklyHaatDay, minPrice, ...state, materials: input.materials ?? null, dimensions: input.dimensions ?? null, careInstructions: input.careInstructions ?? null, dispatchEstimate: input.dispatchEstimate ?? null, returnPolicy: input.returnPolicy ?? null, ...declarationData(input), variants: { create: input.variants.map((item) => ({ sku: item.sku.toUpperCase(), label: item.label, price: item.price, stock: item.stock, lowStock: item.stock < env.LOW_STOCK_THRESHOLD, ...variantDeclarationData(item) })) }, ...(media?.length ? { media: { create: media } } : {}) }, include: productInclude });
 }
 
 export async function updateProduct(userId: string, id: string, input: ProductUpdateInput) {
@@ -336,6 +361,7 @@ export async function updateProductFor(vendorId: string, id: string, input: Prod
   if (!current) throw new ApiError(404, 'Product was not found.', 'PRODUCT_NOT_FOUND');
   const reviewState = options.state(current);
   if (!input.variants.length) throw new ApiError(422, 'At least one variant is required.', 'VARIANT_REQUIRED');
+  assertVariantPricing(input.variants);
   const mediaInput = input.media ?? [];
   if (!mediaInput.length) throw new ApiError(422, 'At least one product photo is required.', 'PRODUCT_INCOMPLETE');
   const skus = input.variants.map((item) => item.sku.trim().toUpperCase());
@@ -387,6 +413,7 @@ export async function updateProductFor(vendorId: string, id: string, input: Prod
         lowStock: variant.stock < env.LOW_STOCK_THRESHOLD,
         isActive: true,
         version: { increment: 1 },
+        ...variantDeclarationData(variant),
       };
       if (existing) {
         submittedVariantIds.add(existing.id);
@@ -427,6 +454,7 @@ export async function updateProductFor(vendorId: string, id: string, input: Prod
         careInstructions: input.careInstructions?.trim() || null,
         dispatchEstimate: input.dispatchEstimate?.trim() || null,
         returnPolicy: input.returnPolicy?.trim() || null,
+        ...declarationData(input),
         minPrice: Math.min(...input.variants.map((item) => item.price)),
         ...reviewState,
         moderationReason: null,

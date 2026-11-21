@@ -485,6 +485,16 @@ model Product {
   careInstructions String?                 @map("care_instructions")
   dispatchEstimate String?                 @map("dispatch_estimate")
   returnPolicy     String?                 @map("return_policy")
+  /// Packaged-goods declarations shown on the product page. Publishing a
+  /// Kolhan product requires manufacturer, origin and customer care.
+  ingredients         String?
+  howToUse            String?              @map("how_to_use")
+  safetyWarnings      String?              @map("safety_warnings")
+  shelfLife           String?              @map("shelf_life")
+  countryOfOrigin     String?              @map("country_of_origin")
+  manufacturerName    String?              @map("manufacturer_name")
+  manufacturerAddress String?              @map("manufacturer_address")
+  customerCare        String?              @map("customer_care")
   createdAt        DateTime                @default(now()) @map("created_at")
   updatedAt        DateTime                @updatedAt @map("updated_at")
   vendor           Vendor                  @relation(fields: [vendorId], references: [id], onDelete: Restrict)
@@ -530,6 +540,10 @@ model ProductVariant {
   sku             String                  @unique
   label           String
   price           Decimal                 @db.Decimal(12, 2)
+  /// Maximum retail price printed on the pack; the selling price may not exceed it.
+  mrp             Decimal?                @db.Decimal(12, 2)
+  /// Declared net quantity, e.g. "100 g" or "3 x 75 g".
+  netQuantity     String?                 @map("net_quantity")
   stock           Int                     @default(0)
   lowStock        Boolean                 @default(true) @map("low_stock")
   version         Int                     @default(0)

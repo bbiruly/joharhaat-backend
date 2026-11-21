@@ -35,12 +35,34 @@ function taxState(input: TaxInput) {
   };
 }
 
-const publishable = (input: { variants: unknown[]; media?: unknown[] | undefined } & TaxInput) => ({
-  variantCount: input.variants.length,
-  mediaCount: input.media?.length ?? 0,
-  taxHsnCode: input.taxHsnCode?.trim() || null,
-  gstRate: input.gstRate ?? null,
-});
+/**
+ * What a create or update request would leave on the product. A field the
+ * request leaves out keeps its stored value, so `stored` fills those gaps
+ * when an edit is checked against the publishing rules.
+ */
+function publishable(input: CatalogProductInput | CatalogProductUpdateInput, stored?: Awaited<ReturnType<typeof catalogProduct>>) {
+  const pick = <K extends 'manufacturerName' | 'manufacturerAddress' | 'countryOfOrigin' | 'customerCare'>(key: K) => (input[key] === undefined ? stored?.[key] ?? null : input[key]);
+  const storedVariant = (id: string | undefined) => stored?.variants.find((variant) => variant.id === id);
+  return {
+    variantCount: input.variants.length,
+    mediaCount: input.media?.length ?? 0,
+    taxHsnCode: input.taxHsnCode?.trim() || null,
+    gstRate: input.gstRate ?? null,
+    declarations: {
+      manufacturerName: pick('manufacturerName'),
+      manufacturerAddress: pick('manufacturerAddress'),
+      countryOfOrigin: pick('countryOfOrigin'),
+      customerCare: pick('customerCare'),
+      variants: input.variants.map((variant) => {
+        const previous = storedVariant('id' in variant ? variant.id : undefined);
+        return {
+          netQuantity: variant.netQuantity === undefined ? previous?.netQuantity ?? null : variant.netQuantity,
+          mrp: variant.mrp === undefined ? previous?.mrp ?? null : variant.mrp,
+        };
+      }),
+    },
+  };
+}
 
 export async function catalogProducts(userId: string) {
   await adminAccess(userId, 'moderation:manage');
@@ -74,13 +96,14 @@ export async function createCatalogProduct(userId: string, requestId: string | u
 export async function updateCatalogProduct(userId: string, requestId: string | undefined, id: string, input: CatalogProductUpdateInput) {
   await adminAccess(userId, 'moderation:manage');
   const vendorId = requireHouseVendor(storePolicy);
+  const stored = await catalogProduct(userId, id);
   const product = await updateProductFor(vendorId, id, input, {
     uploaderId: userId,
     confirmExistingMedia: false,
     state: (current) => {
       adminProductEditable(current.lifecycleStatus);
       // A live product must stay sellable after the edit.
-      if (current.isPublished) assertPublishable(publishable(input));
+      if (current.isPublished) assertPublishable(publishable(input, stored));
       return { lifecycleStatus: current.lifecycleStatus, isPublished: current.isPublished, ...taxState(input) };
     },
   });
@@ -96,7 +119,7 @@ export async function changeCatalogProductState(userId: string, requestId: strin
     if (!product) throw new ApiError(404, 'Product was not found.', 'PRODUCT_NOT_FOUND');
     const change = catalogStateChange(action, product.lifecycleStatus);
     if (action === 'publish') {
-      assertPublishable({ variantCount: product.variants.length, mediaCount: product.media.length, taxHsnCode: product.taxHsnCode, gstRate: product.gstRate === null ? null : Number(product.gstRate) });
+      assertPublishable({ variantCount: product.variants.length, mediaCount: product.media.length, taxHsnCode: product.taxHsnCode, gstRate: product.gstRate === null ? null : Number(product.gstRate), declarations: product });
     }
     await tx.product.update({ where: { id }, data: { ...change, ...(action === 'publish' ? { reviewedAt: new Date(), reviewerId: userId, moderationReason: null } : {}) } });
     await tx.adminAuditLog.create({ data: auditRow({ event: 'CATALOG_PRODUCT_STATE_CHANGED', actorId: userId, entityType: 'Product', entityId: id, requestId, permission: 'moderation:manage', previousState: { lifecycleStatus: product.lifecycleStatus, isPublished: product.isPublished }, nextState: change }) });

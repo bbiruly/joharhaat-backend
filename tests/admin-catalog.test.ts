@@ -14,7 +14,10 @@ function codeOf(run: () => unknown): string | undefined {
   return undefined;
 }
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const complete = { variantCount: 1, mediaCount: 1, taxHsnCode: '34011110', gstRate: 18 };
+const complete = {
+  variantCount: 1, mediaCount: 1, taxHsnCode: '34011110', gstRate: 18,
+  declarations: { manufacturerName: 'Kolhan', manufacturerAddress: 'Jamshedpur', countryOfOrigin: 'India', customerCare: 'care@kolhan.example', variants: [{ netQuantity: '100 g', mrp: 150 }] },
+};
 
 describe('house catalog scope', () => {
   it('returns the house vendor in a configured single-brand store', () => {

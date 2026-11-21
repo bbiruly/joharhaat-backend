@@ -1,6 +1,7 @@
 import { ProductLifecycleStatus } from '../generated/prisma/enums.js';
 import { ApiError } from '../utils/api-error.js';
 import type { StorePolicy } from './store-policy.js';
+import { assertDeclarations, type DeclarationInput } from './product-declarations.rules.js';
 
 /**
  * Rules for Kolhan operations managing the house catalog from the admin
@@ -18,7 +19,7 @@ export function requireHouseVendor(policy: StorePolicy): string {
   return policy.houseVendorId;
 }
 
-export function assertPublishable(input: { variantCount: number; mediaCount: number; taxHsnCode: string | null; gstRate: number | null }): void {
+export function assertPublishable(input: { variantCount: number; mediaCount: number; taxHsnCode: string | null; gstRate: number | null; declarations: DeclarationInput }): void {
   if (input.variantCount < 1 || input.mediaCount < 1) {
     throw new ApiError(422, 'A product needs at least one variant and one photo before it is published.', 'PRODUCT_INCOMPLETE');
   }
@@ -27,6 +28,7 @@ export function assertPublishable(input: { variantCount: number; mediaCount: num
   if (!input.taxHsnCode || input.gstRate === null) {
     throw new ApiError(422, 'Add the HSN code and GST rate before publishing.', 'PRODUCT_TAX_REQUIRED');
   }
+  assertDeclarations(input.declarations);
 }
 
 export type CatalogAction = 'publish' | 'unpublish' | 'archive';
