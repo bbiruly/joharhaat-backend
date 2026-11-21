@@ -211,6 +211,8 @@ apiRouter.get('/admin/analytics', authenticate, authorize(UserRole.ADMIN), async
 const booksMoney = z.string().regex(/^\d+(?:\.\d{1,2})?$/);
 apiRouter.get('/admin/books', authenticate, authorize(UserRole.ADMIN), asyncHandler(booksController.overview));
 apiRouter.get('/admin/books/lists/:resource', authenticate, authorize(UserRole.ADMIN), validate(booksListRequestSchema), asyncHandler(booksController.list));
+apiRouter.get('/admin/books/online-orders', authenticate, authorize(UserRole.ADMIN), asyncHandler(booksController.onlineOrders));
+apiRouter.post('/admin/books/online-orders/sync', authenticate, authorize(UserRole.ADMIN), writeLimiter, asyncHandler(booksController.syncOnlineOrders));
 apiRouter.post('/admin/books/setup', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ startDate: z.string() }) })), asyncHandler(booksController.setup));
 apiRouter.get('/admin/books/accounts', authenticate, authorize(UserRole.ADMIN), asyncHandler(booksController.accounts));
 apiRouter.post('/admin/books/accounts', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ code: z.string().trim().min(2).max(20), name: z.string().trim().min(2).max(120), type: z.enum(BooksAccountType), isCashAccount: z.boolean().optional(), isCostOfGoodsSold: z.boolean().optional() }) })), asyncHandler(booksController.createAccount));

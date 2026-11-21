@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import * as books from '../services/books.service.js';
 import { listBooksRecords } from '../services/books-listing.js';
 import type { BooksListResource } from '../services/books-listing-rules.js';
+import * as booksOnline from '../services/books-online.service.js';
 
 export const overview: RequestHandler = async (req, res) => res.json({ data: await books.booksOverview(req.auth!.userId) });
 export const list: RequestHandler = async (req, res) => res.json({ data: await listBooksRecords(req.auth!.userId, String(req.params.resource) as BooksListResource, {
@@ -30,3 +31,5 @@ export const stockMovement: RequestHandler = async (req, res) => res.status(201)
 export const bankReconciliation: RequestHandler = async (req, res) => res.status(201).json({ data: await books.reconcileBank(req.auth!.userId, req.requestId, req.body) });
 export const reports: RequestHandler = async (req, res) => res.json({ data: await books.booksReports(req.auth!.userId, String(req.query.from), String(req.query.to)) });
 export const cashFlow: RequestHandler = async (req, res) => res.json({ data: await books.booksCashFlow(req.auth!.userId, String(req.query.from), String(req.query.to)) });
+export const onlineOrders: RequestHandler = async (req, res) => res.json({ data: await booksOnline.onlineBooksPreview(req.auth!.userId) });
+export const syncOnlineOrders: RequestHandler = async (req, res) => res.json({ data: await booksOnline.syncOnlineOrders(req.auth!.userId, req.requestId) });
