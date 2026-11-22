@@ -71,6 +71,21 @@ export function isSellableVendor(policy: StorePolicy, vendor: { id: string; veri
  * What the web app may know about the store: enough to show or hide
  * marketplace-only screens. The house vendor's id is not exposed.
  */
-export function publicStoreConfig(policy: StorePolicy, name: string) {
-  return { mode: policy.mode, name, houseVendorConfigured: policy.houseVendorId !== null };
+/**
+ * What the web app may know about the store. `freeDeliveryThreshold` is the
+ * order value from which checkout charges no delivery fee, as a two-decimal
+ * string. It is null unless PIN pricing is on: until then checkout cannot
+ * quote delivery at all, so the storefront has no free-delivery promise to make.
+ */
+export function publicStoreConfig(
+  policy: StorePolicy,
+  name: string,
+  delivery: { isPinPricingEnabled: boolean; freeDeliveryThreshold: { toFixed(digits: number): string } } | null,
+) {
+  return {
+    mode: policy.mode,
+    name,
+    houseVendorConfigured: policy.houseVendorId !== null,
+    freeDeliveryThreshold: delivery?.isPinPricingEnabled ? delivery.freeDeliveryThreshold.toFixed(2) : null,
+  };
 }
