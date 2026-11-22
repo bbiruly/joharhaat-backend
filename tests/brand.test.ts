@@ -98,7 +98,8 @@ describe('brands are wired through the API', () => {
     }
   });
   it('a category can be assigned to an existing brand', () => {
-    expect(source('src/routes/api.ts')).toContain('brandId: z.string().trim().min(1).nullable().optional()');
+    expect(source('src/schemas/category.schema.ts')).toContain('brandId: z.string().trim().min(1).nullable().optional()');
+    expect(source('src/routes/api.ts')).toContain("import { categoryInput } from '../schemas/category.schema.js';");
     const categories = source('src/services/admin-category.service.ts');
     expect(categories.match(/await assertBrandExists\(input\.brandId\)/g)?.length).toBe(2);
   });

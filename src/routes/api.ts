@@ -31,6 +31,7 @@ import { resendWebhook } from '../controllers/webhook.controller.js';
 import * as deliveryController from '../controllers/delivery.controller.js';
 import { BooksAccountType, BooksPartyType, BooksSalesChannel, StockItemType, StockMovementType } from '../generated/prisma/client.js';
 import { booksListRequestSchema } from '../services/books-listing-rules.js';
+import { categoryInput } from '../schemas/category.schema.js';
 
 export const apiRouter: ExpressRouter = Router();
 const deliveryCsvText = text({ type: ['text/csv', 'text/plain'], limit: '25mb' });
@@ -78,7 +79,6 @@ const productDraftPayload = z.object({
     height: z.number().int().positive().optional(),
   }).strict()).max(8).optional(),
 }).strict();
-const categoryInput = z.object({ name: z.string().trim().min(2).max(100), nameHi: z.string().trim().min(2).max(100).optional(), description: z.string().trim().max(240).optional(), descriptionHi: z.string().trim().max(240).optional(), displayOrder: z.number().int().min(0).max(10_000), isFeatured: z.boolean(), brandId: z.string().trim().min(1).nullable().optional() }).strict();
 const catalogTaxInput = { taxHsnCode: z.string().trim().regex(/^\d{4,8}$/).nullable().optional(), gstRate: z.number().finite().min(0).max(100).nullable().optional() };
 const catalogProductInput = productInput.omit({ submitForReview: true }).extend({ ...catalogTaxInput, publish: z.boolean().optional() }).strict();
 const catalogProductUpdateInput = productUpdateInput.omit({ submitForReview: true }).extend(catalogTaxInput).strict();
