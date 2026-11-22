@@ -33,6 +33,23 @@ An existing account with that email is promoted; otherwise one is created.
 Without `ADMIN_PASSWORD` a strong password is generated and printed once on
 your terminal. Sign in at `/account`, then open `/admin`.
 
+## Kolhan house vendor (`HOUSE_VENDOR_ID`)
+
+Every product and order belongs to a vendor, so the products the admin adds and
+the orders the admin packs are attached to Kolhan's own vendor record — the
+house vendor. Until `HOUSE_VENDOR_ID` names it, the admin catalog and
+fulfilment refuse with `HOUSE_VENDOR_NOT_CONFIGURED`. Set it with:
+
+```bash
+# Uses the verified vendor named "Kolhan", or creates it with your real Udyam number:
+KOLHAN_MSME_NUMBER=UDYAM-JH-20-1234567 ADMIN_EMAIL=you@example.com pnpm store:house-vendor
+```
+
+It writes `HOUSE_VENDOR_ID` into `.env`; restart the API afterwards. The new
+vendor is verified, named "Kolhan", owned by that admin account (its role is
+unchanged) and placed in West Singhbhum unless `KOLHAN_DISTRICT` says otherwise.
+`VENDOR_ID=<id> pnpm store:house-vendor` picks a specific verified vendor instead.
+
 ## Quality checks
 
 ```bash
