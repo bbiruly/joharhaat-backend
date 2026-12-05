@@ -32,6 +32,7 @@ import * as deliveryController from '../controllers/delivery.controller.js';
 import { BooksAccountType, BooksPartyType, BooksSalesChannel, StockItemType, StockMovementType } from '../generated/prisma/client.js';
 import { booksListRequestSchema } from '../services/books-listing-rules.js';
 import { categoryInput } from '../schemas/category.schema.js';
+import { leadActivityInput, leadBoardQuery, leadInput, leadMoveInput, websiteLeadInput } from '../schemas/lead.schema.js';
 
 export const apiRouter: ExpressRouter = Router();
 const deliveryCsvText = text({ type: ['text/csv', 'text/plain'], limit: '25mb' });
@@ -289,7 +290,7 @@ apiRouter.post('/admin/notifications/read-all', authenticate, authorize(UserRole
 apiRouter.post('/admin/notifications/:id/read', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams})), asyncHandler(adminController.markNotification));
 apiRouter.get('/admin/team', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.team));
 apiRouter.get('/admin/permissions', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.permissionMatrix));
-apiRouter.put('/admin/permissions', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({role:z.enum(['OPERATIONS','FINANCE','MARKETING','MODERATOR']),permissions:z.array(z.enum(['analytics:read','analytics:export','orders:manage','payouts:manage','marketing:manage','moderation:manage','haats:manage','shipping:manage','team:manage','employees:manage'])).max(10)})})), asyncHandler(adminController.setRolePermissions));
+apiRouter.put('/admin/permissions', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({role:z.enum(['OPERATIONS','FINANCE','MARKETING','MODERATOR']),permissions:z.array(z.enum(['analytics:read','analytics:export','orders:manage','payouts:manage','marketing:manage','moderation:manage','haats:manage','shipping:manage','team:manage','employees:manage','leads:manage'])).max(11)})})), asyncHandler(adminController.setRolePermissions));
 // SUPER_ADMIN is absent from both team schemas on purpose: it can never be
 // disabled or demoted through the API, so one granted here would be permanent.
 // admin.service refuses it again — this is the outer of the two gates.
@@ -311,6 +312,18 @@ apiRouter.patch('/admin/employees/payroll/:id/paid', authenticate, authorize(Use
 apiRouter.post('/admin/employees/goals', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({employeeId:z.string().min(1),title:z.string().trim().min(2).max(180),description:z.string().trim().max(1200).nullable().optional(),dueAt:z.iso.date().nullable().optional()}).strict()})), asyncHandler(adminController.saveEmployeeGoal));
 apiRouter.put('/admin/employees/goals/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:z.object({title:z.string().trim().min(2).max(180),description:z.string().trim().max(1200).nullable().optional(),dueAt:z.iso.date().nullable().optional(),status:z.enum(['ACTIVE','COMPLETED','CANCELLED'])}).strict()})), asyncHandler((req,res,next)=>{req.body.id=String(req.params.id);return adminController.saveEmployeeGoal(req,res,next);}));
 apiRouter.post('/admin/employees/reviews', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({employeeId:z.string().min(1),periodStart:z.iso.date(),periodEnd:z.iso.date(),rating:z.number().int().min(1).max(5),notes:z.string().trim().min(2).max(3000)}).strict()})), asyncHandler(adminController.createEmployeeReview));
+/**
+ * The public bulk-quote form. Anyone can post, so it gets its own tight
+ * per-IP ceiling on top of the schema limits.
+ */
+const leadLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a few minutes.' } } });
+apiRouter.post('/leads', leadLimiter, validate(z.object({ body: websiteLeadInput })), asyncHandler(adminController.submitWebsiteLead));
+apiRouter.get('/admin/leads', authenticate, authorize(UserRole.ADMIN), validate(z.object({ query: leadBoardQuery })), asyncHandler(adminController.leadBoard));
+apiRouter.post('/admin/leads', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: leadInput })), asyncHandler(adminController.createLead));
+apiRouter.get('/admin/leads/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams })), asyncHandler(adminController.leadDetail));
+apiRouter.put('/admin/leads/:id', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: leadInput.extend({ expectedVersion: z.number().int().nonnegative() }).strict() })), asyncHandler(adminController.updateLead));
+apiRouter.post('/admin/leads/:id/move', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: leadMoveInput })), asyncHandler(adminController.moveLead));
+apiRouter.post('/admin/leads/:id/activities', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: leadActivityInput })), asyncHandler(adminController.addLeadActivity));
 apiRouter.get('/admin/haats', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.haats));
 apiRouter.get('/admin/categories', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.categories));
 apiRouter.post('/admin/categories', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:categoryInput})), asyncHandler(adminController.createCategory));

@@ -13,10 +13,10 @@ import { logAudit, writeAudit } from '../utils/audit-log.js';
 import { cartAbandonmentRate, consignmentTotals, haatPerformance, monthlySeries, orderTotals } from './admin-analytics.service.js';
 import { recalculateOrderCommissions } from './influencer-commission.service.js';
 
-export type AdminPermission = 'analytics:read'|'analytics:export'|'orders:manage'|'payouts:manage'|'marketing:manage'|'moderation:manage'|'haats:manage'|'shipping:manage'|'team:manage'|'employees:manage';
+export type AdminPermission = 'analytics:read'|'analytics:export'|'orders:manage'|'payouts:manage'|'marketing:manage'|'moderation:manage'|'haats:manage'|'shipping:manage'|'team:manage'|'employees:manage'|'leads:manage';
 
 /** Every permission the system understands. The Settings matrix offers these. */
-export const ALL_PERMISSIONS: AdminPermission[] = ['analytics:read','analytics:export','orders:manage','payouts:manage','marketing:manage','moderation:manage','haats:manage','shipping:manage','team:manage','employees:manage'];
+export const ALL_PERMISSIONS: AdminPermission[] = ['analytics:read','analytics:export','orders:manage','payouts:manage','marketing:manage','moderation:manage','haats:manage','shipping:manage','team:manage','employees:manage','leads:manage'];
 
 /**
  * Fallback matrix. A role with no rows in `role_permissions` uses these, so an
@@ -24,7 +24,7 @@ export const ALL_PERMISSIONS: AdminPermission[] = ['analytics:read','analytics:e
  */
 const DEFAULT_ROLE_PERMISSIONS: Record<AdminTeamRole, AdminPermission[]> = {
   SUPER_ADMIN: [...ALL_PERMISSIONS],
-  OPERATIONS: ['analytics:read','orders:manage','haats:manage','shipping:manage'], FINANCE: ['analytics:read','analytics:export','payouts:manage'], MARKETING: ['analytics:read','marketing:manage'], MODERATOR: ['moderation:manage'],
+  OPERATIONS: ['analytics:read','orders:manage','haats:manage','shipping:manage','leads:manage'], FINANCE: ['analytics:read','analytics:export','payouts:manage'], MARKETING: ['analytics:read','marketing:manage','leads:manage'], MODERATOR: ['moderation:manage'],
 };
 
 /**

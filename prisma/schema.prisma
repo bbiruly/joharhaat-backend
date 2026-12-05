@@ -193,6 +193,7 @@ enum AdminNotificationCategory {
   KYC
   PRODUCT
   HAAT
+  LEAD
 }
 
 enum ProductEventType {
@@ -328,6 +329,9 @@ model User {
   hiddenReviews          Review[]                     @relation("ReviewHiddenBy")
   endorsementConfirmations FeaturedEndorsement[]       @relation("EndorsementConfirmer")
   publishedEndorsements  FeaturedEndorsement[]        @relation("EndorsementPublisher")
+  ownedLeads             Lead[]                       @relation("LeadOwner")
+  createdLeads           Lead[]                       @relation("LeadCreator")
+  leadActivities         LeadActivity[]               @relation("LeadActivityActor")
 
   @@map("users")
 }
@@ -1699,4 +1703,92 @@ model StockMovement {
   @@index([itemId, movedAt])
   @@index([batchId, movedAt])
   @@map("stock_movements")
+}
+
+/// Sales pipeline stage. WON and LOST close a lead; moving it back to an open
+/// stage reopens it.
+enum LeadStage {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum LeadSource {
+  WEBSITE_HOSPITALITY
+  WHATSAPP
+  PHONE
+  EMAIL
+  REFERRAL
+  WALK_IN
+  INFLUENCER
+  OTHER
+}
+
+enum LeadActivityType {
+  CREATED
+  NOTE
+  CALL
+  STAGE_CHANGED
+  UPDATED
+  ENQUIRY_REPEATED
+}
+
+/// A sales lead on the admin Kanban board (hotel bulk quotes, distributors,
+/// retailers). `position` orders cards inside a stage column: a card dropped
+/// between two others takes the midpoint, so a move rewrites one row.
+model Lead {
+  id             String         @id @default(cuid())
+  businessName   String         @map("business_name") @db.VarChar(160)
+  contactPerson  String         @map("contact_person") @db.VarChar(120)
+  mobile         String?        @db.VarChar(32)
+  email          String?        @db.VarChar(255)
+  city           String?        @db.VarChar(120)
+  source         LeadSource
+  stage          LeadStage      @default(NEW)
+  position       Float          @default(0)
+  /// What the lead asked about, as the operator or the website form wrote it.
+  products       String[]       @default([])
+  quantityNote   String?        @map("quantity_note") @db.VarChar(200)
+  expectedValue  Decimal?       @map("expected_value") @db.Decimal(12, 2)
+  ownerId        String?        @map("owner_id")
+  nextFollowUpAt DateTime?      @map("next_follow_up_at")
+  lostReason     String?        @map("lost_reason") @db.VarChar(500)
+  closedAt       DateTime?      @map("closed_at")
+  version        Int            @default(0)
+  /// Null when the lead came from the public website form.
+  createdById    String?        @map("created_by_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  owner          User?          @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdBy      User?          @relation("LeadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  activities     LeadActivity[]
+
+  @@index([stage, position])
+  @@index([ownerId, stage])
+  @@index([nextFollowUpAt])
+  @@index([mobile])
+  @@index([email])
+  @@map("leads")
+}
+
+/// The timeline on a lead: notes, calls, stage moves and repeat enquiries.
+model LeadActivity {
+  id        String           @id @default(cuid())
+  leadId    String           @map("lead_id")
+  /// Null when the website wrote the entry.
+  actorId   String?          @map("actor_id")
+  type      LeadActivityType
+  body      String?          @db.VarChar(2000)
+  fromStage LeadStage?       @map("from_stage")
+  toStage   LeadStage?       @map("to_stage")
+  createdAt DateTime         @default(now()) @map("created_at")
+  lead      Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actor     User?            @relation("LeadActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@map("lead_activities")
 }

@@ -15,6 +15,7 @@ import * as influencerCommission from '../services/influencer-commission.service
 import * as adminPayout from '../services/admin-payout.service.js';
 import * as featuredEndorsement from '../services/featured-endorsement.service.js';
 import * as employee from '../services/employee.service.js';
+import * as lead from '../services/lead.service.js';
 
 export const analytics: RequestHandler = async (req, res) => res.json({ data: await admin.analytics(req.auth!.userId, Number(req.query.months ?? 6)) });
 export const haats: RequestHandler = async (req, res) => res.json({ data: await admin.listHaats(req.auth!.userId) });
@@ -109,3 +110,10 @@ export const publishEndorsement: RequestHandler = async (req, res) => res.json({
 export const unpublishEndorsement: RequestHandler = async (req, res) => res.json({ data: await featuredEndorsement.unpublishEndorsement(req.auth!.userId, String(req.params.id), req.requestId) });
 export const archiveEndorsement: RequestHandler = async (req, res) => res.json({ data: await featuredEndorsement.archiveEndorsement(req.auth!.userId, String(req.params.id), req.requestId) });
 export const presignEndorsementUpload: RequestHandler = async (req, res) => res.status(201).json({ data: await featuredEndorsement.presignEndorsementUpload(req.auth!.userId, req.body) });
+export const leadBoard: RequestHandler = async (req, res) => res.json({ data: await lead.leadBoard(req.auth!.userId, req.query as never) });
+export const leadDetail: RequestHandler = async (req, res) => res.json({ data: await lead.leadDetail(req.auth!.userId, String(req.params.id)) });
+export const createLead: RequestHandler = async (req, res) => res.status(201).json({ data: await lead.createLead(req.auth!.userId, req.requestId, req.body) });
+export const updateLead: RequestHandler = async (req, res) => res.json({ data: await lead.updateLead(req.auth!.userId, req.requestId, String(req.params.id), req.body) });
+export const moveLead: RequestHandler = async (req, res) => res.json({ data: await lead.moveLead(req.auth!.userId, req.requestId, String(req.params.id), req.body) });
+export const addLeadActivity: RequestHandler = async (req, res) => res.status(201).json({ data: await lead.addLeadActivity(req.auth!.userId, req.requestId, String(req.params.id), req.body) });
+export const submitWebsiteLead: RequestHandler = async (req, res) => res.status(202).json({ data: await lead.submitWebsiteLead(req.body) });

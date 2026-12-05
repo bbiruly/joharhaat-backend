@@ -434,6 +434,10 @@ export const ADMIN_EVENTS = entry({
   CATALOG_PRODUCT_STATE_CHANGED: { code: 'A053', en: 'Product published, unpublished or archived by operations', hi: 'ऑपरेशंस ने उत्पाद प्रकाशित, अप्रकाशित या संग्रहीत किया' },
   CATALOG_STOCK_UPDATED: { code: 'A054', en: 'Stock updated by operations', hi: 'ऑपरेशंस ने स्टॉक बदला' },
   ORDER_FULFILLMENT_UPDATED: { code: 'A050', en: 'Order fulfilment updated by operations', hi: 'ऑपरेशंस ने ऑर्डर की डिलीवरी स्थिति बदली' },
+  LEAD_CREATED: { code: 'A056', en: 'Sales lead added', hi: 'बिक्री लीड जोड़ी गई' },
+  LEAD_UPDATED: { code: 'A057', en: 'Sales lead details changed', hi: 'बिक्री लीड का विवरण बदला गया' },
+  LEAD_STAGE_CHANGED: { code: 'A058', en: 'Sales lead moved to another stage', hi: 'बिक्री लीड दूसरे चरण में ले जाई गई' },
+  LEAD_NOTE_ADDED: { code: 'A059', en: 'Note or call logged on a sales lead', hi: 'बिक्री लीड पर नोट या कॉल दर्ज की गई' },
 });
 
 /* ------------------------------------------------------------------ lookup */
