@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { ALL_PERMISSIONS, permissionMatrix } from '../src/services/admin.service.js';
 import { STATUS_CODES } from '../src/config/status-codes.js';
 import {
+  ABANDONED_CART_AFTER_HOURS,
   CLOSED_LEAD_STAGES,
+  abandonedCartCutoff,
+  abandonedCartLead,
+  cartOrderWon,
+  websiteLeadDraft,
   LEAD_STAGES,
   assertLeadVersion,
   boardWhere,
@@ -150,5 +155,82 @@ describe('board filters', () => {
     expect(boardWhere({ source: 'WHATSAPP' }, now).AND).toContainEqual({ source: 'WHATSAPP' });
     const search = boardWhere({ q: 'taj' }, now).AND as unknown[];
     expect(JSON.stringify(search)).toContain('"businessName":{"contains":"taj","mode":"insensitive"}');
+  });
+});
+
+describe('website enquiries by kind', () => {
+  it('files a hospitality quote as a B2B website lead', () => {
+    const draft = websiteLeadDraft({ businessName: ' Hotel Sonar ', contactPerson: 'Anita', contact: 'sales@sonar.in', products: ['miniSoap'], quantity: '300 rooms' });
+    expect(draft).toMatchObject({ segment: 'B2B', source: 'WEBSITE_HOSPITALITY', businessName: 'Hotel Sonar', email: 'sales@sonar.in', mobile: null, products: ['miniSoap'], quantityNote: '300 rooms', partnerType: null });
+  });
+
+  it('files a distributor or retailer request as a B2B partner lead with its type and city', () => {
+    const draft = websiteLeadDraft({ kind: 'partner', partnerType: 'DISTRIBUTOR', businessName: 'Singh Traders', contactPerson: 'Raju', contact: '+91 98765 43210', city: ' Patna ', requirement: 'All soaps, Patna district' });
+    expect(draft).toMatchObject({ segment: 'B2B', source: 'WEBSITE_PARTNER', partnerType: 'DISTRIBUTOR', city: 'Patna', mobile: '9876543210', quantityNote: null });
+    expect(draft.note).toContain('All soaps, Patna district');
+  });
+
+  it('files a callback request as a B2C lead named after the shopper', () => {
+    const draft = websiteLeadDraft({ kind: 'callback', name: 'Priya', mobile: '9876543210', message: 'Is the face wash good for oily skin?' }, 'Kolhan Face Wash');
+    expect(draft).toMatchObject({ segment: 'B2C', source: 'WEBSITE_CALLBACK', businessName: 'Priya', contactPerson: 'Priya', mobile: '9876543210', products: ['Kolhan Face Wash'] });
+    expect(draft.note).toContain('oily skin');
+  });
+
+  it('leaves the product list empty when a callback names no product', () => {
+    expect(websiteLeadDraft({ kind: 'callback', name: 'Priya', mobile: '9876543210' }).products).toEqual([]);
+  });
+});
+
+describe('abandoned carts', () => {
+  const now = new Date('2026-12-05T12:00:00Z');
+
+  it('waits a full day of no cart activity before calling a cart abandoned', () => {
+    expect(abandonedCartCutoff(now)).toEqual(new Date('2026-12-04T12:00:00Z'));
+    expect(ABANDONED_CART_AFTER_HOURS).toBe(24);
+  });
+
+  it('turns an abandoned cart into a B2C lead worth the cart, to the paisa', () => {
+    const lead = abandonedCartLead({
+      id: 'cart-1',
+      customer: { name: 'Priya', mobile: '9876543210', email: null },
+      items: [
+        { quantity: 2, variant: { price: '149.50', product: { name: 'Neem Soap' } } },
+        { quantity: 1, variant: { price: '99.99', product: { name: 'Phenyl 1 L' } } },
+      ],
+    });
+    expect(lead).toMatchObject({
+      segment: 'B2C', source: 'ABANDONED_CART', cartId: 'cart-1', businessName: 'Priya', contactPerson: 'Priya',
+      mobile: '9876543210', products: ['Neem Soap', 'Phenyl 1 L'], quantityNote: '3 items in cart',
+    });
+    expect(lead.expectedValue.toFixed(2)).toBe('398.99');
+  });
+
+  it('marks a cart lead won only once its order is paid', () => {
+    expect(cartOrderWon('PAID')).toBe(true);
+    for (const status of ['PENDING', 'AUTHORIZED', 'FAILED', 'REFUNDED', undefined] as const) expect(cartOrderWon(status)).toBe(false);
+  });
+});
+
+describe('board segment filter', () => {
+  it('narrows the board to B2B or B2C', () => {
+    expect(boardWhere({ segment: 'B2C' }, new Date('2026-12-05T00:00:00Z')).AND).toContainEqual({ segment: 'B2C' });
+  });
+});
+
+describe('lead automation wiring', () => {
+  it('runs abandoned-cart capture and paid-order wins from the background worker', () => {
+    const worker = source('src/services/worker.service.ts');
+    expect(worker).toContain('await captureAbandonedCarts()');
+    expect(worker).toContain('await winPaidCartLeads()');
+  });
+
+  it('re-checks a cart is still ACTIVE in the same write that marks it abandoned', () => {
+    const service = source('src/services/lead.service.ts');
+    expect(service).toContain("tx.cart.updateMany({ where: { id: cart.id, abandonmentStatus: 'ACTIVE' }");
+  });
+
+  it('names a callback product only from a published product, never from the browser', () => {
+    const service = source('src/services/lead.service.ts');
+    expect(service).toContain('where: { id: input.productId, isPublished: true }');
   });
 });

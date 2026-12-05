@@ -728,6 +728,7 @@ model Cart {
   customer          User                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   items             CartItem[]
   order             Order?
+  lead              Lead?
 
   @@index([customerId, abandonmentStatus])
   @@index([abandonmentStatus, updatedAt])
@@ -1717,6 +1718,19 @@ enum LeadStage {
   LOST
 }
 
+/// B2B: hotels, distributors, retailers, bulk buyers. B2C: individual shoppers.
+enum LeadSegment {
+  B2B
+  B2C
+}
+
+enum LeadPartnerType {
+  DISTRIBUTOR
+  RETAILER
+  BULK_BUYER
+  INSTITUTION
+}
+
 enum LeadSource {
   WEBSITE_HOSPITALITY
   WHATSAPP
@@ -1726,6 +1740,9 @@ enum LeadSource {
   WALK_IN
   INFLUENCER
   OTHER
+  WEBSITE_PARTNER
+  WEBSITE_CALLBACK
+  ABANDONED_CART
 }
 
 enum LeadActivityType {
@@ -1735,6 +1752,8 @@ enum LeadActivityType {
   STAGE_CHANGED
   UPDATED
   ENQUIRY_REPEATED
+  CART_ABANDONED
+  ORDER_PAID
 }
 
 /// A sales lead on the admin Kanban board (hotel bulk quotes, distributors,
@@ -1747,6 +1766,8 @@ model Lead {
   mobile         String?        @db.VarChar(32)
   email          String?        @db.VarChar(255)
   city           String?        @db.VarChar(120)
+  segment        LeadSegment    @default(B2B)
+  partnerType    LeadPartnerType? @map("partner_type")
   source         LeadSource
   stage          LeadStage      @default(NEW)
   position       Float          @default(0)
@@ -1759,15 +1780,19 @@ model Lead {
   lostReason     String?        @map("lost_reason") @db.VarChar(500)
   closedAt       DateTime?      @map("closed_at")
   version        Int            @default(0)
-  /// Null when the lead came from the public website form.
+  /// The abandoned cart this lead was opened for; its paid order wins the lead.
+  cartId         String?        @unique @map("cart_id")
+  /// Null when the lead came from the public website form or the worker.
   createdById    String?        @map("created_by_id")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
   owner          User?          @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   createdBy      User?          @relation("LeadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  cart           Cart?          @relation(fields: [cartId], references: [id], onDelete: SetNull)
   activities     LeadActivity[]
 
   @@index([stage, position])
+  @@index([segment, stage])
   @@index([ownerId, stage])
   @@index([nextFollowUpAt])
   @@index([mobile])

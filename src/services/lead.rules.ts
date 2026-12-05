@@ -1,5 +1,6 @@
-import type { LeadSource, LeadStage, Prisma } from '../generated/prisma/client.js';
+import type { LeadPartnerType, LeadSegment, LeadSource, LeadStage, PaymentStatus, Prisma } from '../generated/prisma/client.js';
 import { ApiError } from '../utils/api-error.js';
+import { money, sumMoney, type DecimalInput } from '../utils/money.js';
 
 /**
  * Decisions behind the sales-lead Kanban board, kept free of the database so
@@ -10,7 +11,9 @@ import { ApiError } from '../utils/api-error.js';
 /** Board columns, left to right. WON and LOST close a lead. */
 export const LEAD_STAGES = ['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST'] as const satisfies readonly LeadStage[];
 export const CLOSED_LEAD_STAGES = ['WON', 'LOST'] as const satisfies readonly LeadStage[];
-export const LEAD_SOURCES = ['WEBSITE_HOSPITALITY', 'WHATSAPP', 'PHONE', 'EMAIL', 'REFERRAL', 'WALK_IN', 'INFLUENCER', 'OTHER'] as const satisfies readonly LeadSource[];
+export const LEAD_SOURCES = ['WEBSITE_HOSPITALITY', 'WEBSITE_PARTNER', 'WEBSITE_CALLBACK', 'ABANDONED_CART', 'WHATSAPP', 'PHONE', 'EMAIL', 'REFERRAL', 'WALK_IN', 'INFLUENCER', 'OTHER'] as const satisfies readonly LeadSource[];
+export const LEAD_SEGMENTS = ['B2B', 'B2C'] as const satisfies readonly LeadSegment[];
+export const LEAD_PARTNER_TYPES = ['DISTRIBUTOR', 'RETAILER', 'BULK_BUYER', 'INSTITUTION'] as const satisfies readonly LeadPartnerType[];
 
 /** Closed leads drop off the board after this many days; open ones never do. */
 export const CLOSED_LEAD_WINDOW_DAYS = 90;
@@ -92,10 +95,93 @@ export function websiteEnquiryNote(input: { products: readonly string[]; quantit
   return [`Products: ${input.products.join(', ')}`, `Quantity: ${input.quantity.trim()}`].join('\n');
 }
 
+/** The three public website forms that post to `POST /leads`. */
+export interface HospitalityEnquiry { kind?: 'hospitality'; businessName: string; contactPerson: string; contact: string; products: string[]; quantity: string }
+export interface PartnerEnquiry { kind: 'partner'; partnerType: LeadPartnerType; businessName: string; contactPerson: string; contact: string; city: string; requirement: string }
+export interface CallbackEnquiry { kind: 'callback'; name: string; mobile: string; productId?: string | undefined; message?: string | undefined }
+export type WebsiteEnquiry = HospitalityEnquiry | PartnerEnquiry | CallbackEnquiry;
+
+export interface LeadDraft {
+  segment: LeadSegment;
+  source: LeadSource;
+  partnerType: LeadPartnerType | null;
+  businessName: string;
+  contactPerson: string;
+  email: string | null;
+  mobile: string | null;
+  city: string | null;
+  products: string[];
+  quantityNote: string | null;
+  /** First timeline entry: the request in the visitor's words. */
+  note: string;
+}
+
+/**
+ * What a website form becomes on the board. `productName` is the published
+ * product a callback was asked from, looked up by the service — never taken
+ * from the browser.
+ */
+export function websiteLeadDraft(input: WebsiteEnquiry, productName?: string): LeadDraft {
+  if (input.kind === 'partner')
+    return {
+      segment: 'B2B', source: 'WEBSITE_PARTNER', partnerType: input.partnerType,
+      businessName: input.businessName.trim(), contactPerson: input.contactPerson.trim(), ...splitContact(input.contact),
+      city: input.city.trim() || null, products: [], quantityNote: null,
+      note: `Partner type: ${input.partnerType}\nRequirement: ${input.requirement.trim()}`,
+    };
+  if (input.kind === 'callback') {
+    const name = input.name.trim();
+    return {
+      segment: 'B2C', source: 'WEBSITE_CALLBACK', partnerType: null,
+      businessName: name, contactPerson: name, email: null, mobile: normalizeMobile(input.mobile),
+      city: null, products: productName ? [productName] : [], quantityNote: null,
+      note: [productName ? `Product: ${productName}` : 'Asked for a call back', input.message?.trim() ? `Message: ${input.message.trim()}` : ''].filter(Boolean).join('\n'),
+    };
+  }
+  return {
+    segment: 'B2B', source: 'WEBSITE_HOSPITALITY', partnerType: null,
+    businessName: input.businessName.trim(), contactPerson: input.contactPerson.trim(), ...splitContact(input.contact),
+    city: null, products: input.products, quantityNote: input.quantity.trim(),
+    note: websiteEnquiryNote(input),
+  };
+}
+
+/** A signed-in cart with no activity for this long is treated as abandoned. */
+export const ABANDONED_CART_AFTER_HOURS = 24;
+export const abandonedCartCutoff = (now: Date) => new Date(now.getTime() - ABANDONED_CART_AFTER_HOURS * 60 * 60 * 1000);
+
+export interface AbandonedCartInput {
+  id: string;
+  customer: { name: string; mobile: string; email: string | null };
+  items: { quantity: number; variant: { price: DecimalInput; product: { name: string } } }[];
+}
+
+/** The B2C lead opened for an abandoned cart, valued at what is in it. */
+export function abandonedCartLead(cart: AbandonedCartInput) {
+  const name = cart.customer.name.trim() || cart.customer.mobile;
+  const units = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+  return {
+    segment: 'B2C' as const,
+    source: 'ABANDONED_CART' as const,
+    cartId: cart.id,
+    businessName: name,
+    contactPerson: name,
+    mobile: normalizeMobile(cart.customer.mobile),
+    email: cart.customer.email?.toLowerCase() ?? null,
+    products: [...new Set(cart.items.map((item) => item.variant.product.name))],
+    quantityNote: `${units} items in cart`,
+    expectedValue: sumMoney(cart.items.map((item) => money(money(item.variant.price).mul(item.quantity)))),
+  };
+}
+
+/** A cart lead is won when the cart's order is actually paid, not merely placed. */
+export const cartOrderWon = (paymentStatus: PaymentStatus | undefined) => paymentStatus === 'PAID';
+
 export interface BoardQuery {
   q?: string | undefined;
   ownerId?: string | undefined;
   source?: LeadSource | undefined;
+  segment?: LeadSegment | undefined;
 }
 
 export function boardWhere(query: BoardQuery, now: Date): Prisma.LeadWhereInput {
@@ -106,6 +192,7 @@ export function boardWhere(query: BoardQuery, now: Date): Prisma.LeadWhereInput 
   ];
   if (query.ownerId) and.push({ ownerId: query.ownerId === 'unassigned' ? null : query.ownerId });
   if (query.source) and.push({ source: query.source });
+  if (query.segment) and.push({ segment: query.segment });
   if (q)
     and.push({
       OR: [

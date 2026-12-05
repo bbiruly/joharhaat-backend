@@ -1,4 +1,4 @@
-import { AdminNotificationCategory, AdminNotificationSeverity, Prisma, type LeadActivityType, type LeadSource, type LeadStage } from '../generated/prisma/client.js';
+import { AdminNotificationCategory, AdminNotificationSeverity, Prisma, type LeadActivityType, type LeadPartnerType, type LeadSegment, type LeadSource, type LeadStage } from '../generated/prisma/client.js';
 import { prisma } from '../db/prisma.js';
 import { ApiError } from '../utils/api-error.js';
 import { money } from '../utils/money.js';
@@ -16,9 +16,12 @@ import {
   leadStageChange,
   normalizeMobile,
   positionBetween,
-  splitContact,
-  websiteEnquiryNote,
+  abandonedCartCutoff,
+  abandonedCartLead,
+  cartOrderWon,
+  websiteLeadDraft,
   type BoardQuery,
+  type WebsiteEnquiry,
 } from './lead.rules.js';
 
 /**
@@ -31,7 +34,7 @@ import {
 
 const leadSelect = {
   id: true, businessName: true, contactPerson: true, mobile: true, email: true, city: true,
-  source: true, stage: true, position: true, products: true, quantityNote: true, expectedValue: true,
+  segment: true, partnerType: true, source: true, stage: true, position: true, products: true, quantityNote: true, expectedValue: true,
   nextFollowUpAt: true, lostReason: true, closedAt: true, version: true, createdAt: true, updatedAt: true,
   owner: { select: { id: true, name: true } },
 } satisfies Prisma.LeadSelect;
@@ -117,6 +120,8 @@ export interface LeadInput {
   email?: string | null | undefined;
   city?: string | null | undefined;
   source: LeadSource;
+  segment?: LeadSegment | undefined;
+  partnerType?: LeadPartnerType | null | undefined;
   products?: string[] | undefined;
   quantityNote?: string | null | undefined;
   expectedValue?: number | null | undefined;
@@ -131,6 +136,8 @@ const leadData = (input: LeadInput) => ({
   email: input.email?.trim() ? input.email.trim().toLowerCase() : null,
   city: input.city?.trim() || null,
   source: input.source,
+  segment: input.segment ?? 'B2B',
+  partnerType: input.partnerType ?? null,
   products: (input.products ?? []).map((item) => item.trim()).filter(Boolean),
   quantityNote: input.quantityNote?.trim() || null,
   expectedValue: input.expectedValue === null || input.expectedValue === undefined ? null : money(input.expectedValue),
@@ -230,56 +237,142 @@ export async function addLeadActivity(userId: string, requestId: string | undefi
   return activity;
 }
 
-export interface WebsiteEnquiry {
-  businessName: string;
-  contactPerson: string;
-  contact: string;
-  products: string[];
-  quantity: string;
+const notificationTitle: Record<LeadSource, string> = {
+  WEBSITE_HOSPITALITY: 'New hospitality bulk quote request',
+  WEBSITE_PARTNER: 'New partner / distributor request',
+  WEBSITE_CALLBACK: 'A shopper asked for a call back',
+  ABANDONED_CART: 'Cart abandoned',
+  WHATSAPP: 'New lead', PHONE: 'New lead', EMAIL: 'New lead', REFERRAL: 'New lead', WALK_IN: 'New lead', INFLUENCER: 'New lead', OTHER: 'New lead',
+};
+
+/** The open lead for this phone or email, if there is one. */
+async function openLeadFor(contact: { email: string | null; mobile: string | null }) {
+  if (!contact.email && !contact.mobile) return null;
+  return prisma.lead.findFirst({
+    where: {
+      stage: { notIn: [...CLOSED_LEAD_STAGES] },
+      OR: [...(contact.email ? [{ email: contact.email }] : []), ...(contact.mobile ? [{ mobile: contact.mobile }] : [])],
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, cartId: true },
+  });
 }
 
 /**
- * Hospitality bulk-quote form → NEW column. A second enquiry from the same
- * phone or email while an earlier one is still open is added to that lead's
- * timeline rather than opening another card. The response is the same either
+ * Any public website form → the NEW column: hospitality quotes and partner
+ * requests (B2B), product call-backs (B2C). A second enquiry from the same
+ * phone or email while an earlier lead is still open joins that lead's
+ * timeline instead of opening another card. The response is the same either
  * way, so the form cannot be used to learn who has asked before.
  */
 export async function submitWebsiteLead(input: WebsiteEnquiry) {
-  const contact = splitContact(input.contact);
-  assertLeadContact(contact.mobile, contact.email);
-  const note = websiteEnquiryNote(input);
-  const existing = await prisma.lead.findFirst({
-    where: {
-      stage: { notIn: [...CLOSED_LEAD_STAGES] },
-      ...(contact.email ? { email: contact.email } : { mobile: contact.mobile }),
-    },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true },
-  });
+  // A callback names its product by id; only a live product's name is used.
+  const product = input.kind === 'callback' && input.productId
+    ? await prisma.product.findFirst({ where: { id: input.productId, isPublished: true }, select: { name: true } })
+    : null;
+  const draft = websiteLeadDraft(input, product?.name);
+  assertLeadContact(draft.mobile, draft.email);
+  const { note, ...data } = draft;
+
+  const existing = await openLeadFor(draft);
   if (existing) {
-    await prisma.leadActivity.create({ data: { leadId: existing.id, type: 'ENQUIRY_REPEATED', body: `${input.businessName.trim()} · ${input.contactPerson.trim()}\n${note}` } });
+    await prisma.leadActivity.create({ data: { leadId: existing.id, type: 'ENQUIRY_REPEATED', body: `${draft.businessName} · ${draft.contactPerson}\n${note}` } });
     return { received: true };
   }
   const position = await topOfColumn('NEW');
   const lead = await prisma.$transaction(async (tx) => {
-    const created = await tx.lead.create({
-      data: {
-        businessName: input.businessName.trim(), contactPerson: input.contactPerson.trim(), ...contact,
-        source: 'WEBSITE_HOSPITALITY', stage: 'NEW', position, products: input.products, quantityNote: input.quantity.trim(),
-      },
-      select: { id: true, businessName: true },
-    });
+    const created = await tx.lead.create({ data: { ...data, stage: 'NEW', position }, select: { id: true, businessName: true } });
     await tx.leadActivity.create({ data: { leadId: created.id, type: 'CREATED', toStage: 'NEW', body: note } });
     return created;
   });
   await createAdminNotification({
     severity: AdminNotificationSeverity.INFO,
     category: AdminNotificationCategory.LEAD,
-    title: 'New bulk quote request',
-    message: `${lead.businessName} asked for a hospitality quote from the website.`,
+    title: notificationTitle[draft.source],
+    message: `${lead.businessName} — from the website.`,
     actionHref: '/admin/leads',
     entityType: 'Lead',
     entityId: lead.id,
   });
   return { received: true };
+}
+
+/**
+ * Worker step: carts of signed-in shoppers with nothing added or changed for
+ * a day are marked ABANDONED (which also fills the Cart recovery screen) and
+ * each gets a B2C lead in NEW, valued at the cart. A shopper who already has
+ * an open lead gets a timeline entry on it instead of a second card.
+ */
+export async function captureAbandonedCarts(now = new Date(), limit = 50) {
+  const cutoff = abandonedCartCutoff(now);
+  const carts = await prisma.cart.findMany({
+    where: {
+      abandonmentStatus: 'ACTIVE',
+      createdAt: { lt: cutoff },
+      order: { is: null },
+      items: { some: {}, none: { updatedAt: { gte: cutoff } } },
+      customer: { isActive: true, role: 'CUSTOMER' },
+    },
+    select: {
+      id: true,
+      lead: { select: { id: true, stage: true } },
+      customer: { select: { name: true, mobile: true, email: true } },
+      items: { select: { quantity: true, variant: { select: { price: true, product: { select: { name: true } } } } } },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  let created = 0;
+  for (const cart of carts) {
+    const draft = abandonedCartLead(cart);
+    const summary = `${draft.quantityNote}, worth Rs ${draft.expectedValue.toFixed(2)}: ${draft.products.join(', ')}`;
+    const linked = cart.lead && !CLOSED_LEAD_STAGES.includes(cart.lead.stage as (typeof CLOSED_LEAD_STAGES)[number]) ? cart.lead : await openLeadFor(draft);
+    await prisma.$transaction(async (tx) => {
+      // Re-checked inside the write so a cart touched meanwhile is left alone.
+      const { count } = await tx.cart.updateMany({ where: { id: cart.id, abandonmentStatus: 'ACTIVE' }, data: { abandonmentStatus: 'ABANDONED', abandonedAt: now } });
+      if (count === 0) return;
+      if (linked) {
+        await tx.leadActivity.create({ data: { leadId: linked.id, type: 'CART_ABANDONED', body: summary } });
+        return;
+      }
+      const position = (await tx.lead.findFirst({ where: { stage: 'NEW' }, orderBy: { position: 'asc' }, select: { position: true } }))?.position;
+      // A cart whose earlier lead was won or lost keeps that link; the new
+      // lead is not tied to it (cartId is unique).
+      const lead = await tx.lead.create({
+        data: { ...draft, cartId: cart.lead ? null : cart.id, stage: 'NEW', position: position === undefined ? 0 : position - LEAD_POSITION_STEP },
+        select: { id: true },
+      });
+      await tx.leadActivity.create({ data: { leadId: lead.id, type: 'CART_ABANDONED', toStage: 'NEW', body: summary } });
+      created += 1;
+    });
+  }
+  return { checked: carts.length, created };
+}
+
+/**
+ * Worker step: an open cart lead whose order is now paid moves to WON by
+ * itself, so nobody chases a customer who has already bought.
+ */
+export async function winPaidCartLeads(now = new Date(), limit = 100) {
+  const leads = await prisma.lead.findMany({
+    where: { stage: { notIn: [...CLOSED_LEAD_STAGES] }, cart: { is: { order: { is: { paymentStatus: 'PAID' } } } } },
+    select: { id: true, stage: true, version: true, cart: { select: { order: { select: { id: true, paymentStatus: true } } } } },
+    take: limit,
+  });
+  let won = 0;
+  for (const lead of leads) {
+    const order = lead.cart?.order;
+    if (!order || !cartOrderWon(order.paymentStatus)) continue;
+    const position = (await prisma.lead.findFirst({ where: { stage: 'WON' }, orderBy: { position: 'asc' }, select: { position: true } }))?.position;
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.lead.updateMany({
+        where: { id: lead.id, version: lead.version },
+        data: { stage: 'WON', closedAt: now, lostReason: null, position: position === undefined ? 0 : position - LEAD_POSITION_STEP, version: { increment: 1 } },
+      });
+      if (count === 0) return;
+      await tx.leadActivity.create({ data: { leadId: lead.id, type: 'ORDER_PAID', fromStage: lead.stage, toStage: 'WON', body: `Order ${order.id} paid` } });
+      won += 1;
+    });
+  }
+  return { won };
 }
