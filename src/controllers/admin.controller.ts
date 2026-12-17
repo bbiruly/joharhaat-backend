@@ -14,6 +14,7 @@ import * as adminHomepageVideo from '../services/admin-homepage-video.service.js
 import * as influencerCommission from '../services/influencer-commission.service.js';
 import * as adminPayout from '../services/admin-payout.service.js';
 import * as featuredEndorsement from '../services/featured-endorsement.service.js';
+import * as heroSlide from '../services/hero-slide.service.js';
 import * as employee from '../services/employee.service.js';
 import * as lead from '../services/lead.service.js';
 
@@ -110,6 +111,16 @@ export const publishEndorsement: RequestHandler = async (req, res) => res.json({
 export const unpublishEndorsement: RequestHandler = async (req, res) => res.json({ data: await featuredEndorsement.unpublishEndorsement(req.auth!.userId, String(req.params.id), req.requestId) });
 export const archiveEndorsement: RequestHandler = async (req, res) => res.json({ data: await featuredEndorsement.archiveEndorsement(req.auth!.userId, String(req.params.id), req.requestId) });
 export const presignEndorsementUpload: RequestHandler = async (req, res) => res.status(201).json({ data: await featuredEndorsement.presignEndorsementUpload(req.auth!.userId, req.body) });
+export const heroSlides: RequestHandler = async (req, res) => res.json({ data: await heroSlide.listAdminHeroSlides(req.auth!.userId, req.query.includeArchived === 'true') });
+export const createHeroSlide: RequestHandler = async (req, res) => res.status(201).json({ data: await heroSlide.createHeroSlide(req.auth!.userId, req.requestId, req.body) });
+export const updateHeroSlide: RequestHandler = async (req, res) => res.json({ data: await heroSlide.updateHeroSlide(req.auth!.userId, String(req.params.id), req.requestId, req.body) });
+export const publishHeroSlide: RequestHandler = async (req, res) => res.json({ data: await heroSlide.publishHeroSlide(req.auth!.userId, String(req.params.id), req.requestId) });
+export const unpublishHeroSlide: RequestHandler = async (req, res) => res.json({ data: await heroSlide.unpublishHeroSlide(req.auth!.userId, String(req.params.id), req.requestId) });
+export const archiveHeroSlide: RequestHandler = async (req, res) => res.json({ data: await heroSlide.archiveHeroSlide(req.auth!.userId, String(req.params.id), req.requestId) });
+export const reorderHeroSlides: RequestHandler = async (req, res) => res.json({ data: await heroSlide.reorderHeroSlides(req.auth!.userId, req.requestId, req.body.ids) });
+export const presignHeroImage: RequestHandler = async (req, res) => res.status(201).json({ data: await heroSlide.presignHeroImage(req.auth!.userId, req.body) });
+export const heroCarouselSettings: RequestHandler = async (req, res) => res.json({ data: await heroSlide.heroCarouselSettingsForAdmin(req.auth!.userId) });
+export const updateHeroCarouselSettings: RequestHandler = async (req, res) => res.json({ data: await heroSlide.updateHeroCarouselSettings(req.auth!.userId, req.requestId, req.body) });
 export const leadBoard: RequestHandler = async (req, res) => res.json({ data: await lead.leadBoard(req.auth!.userId, req.query as never) });
 export const leadDetail: RequestHandler = async (req, res) => res.json({ data: await lead.leadDetail(req.auth!.userId, String(req.params.id)) });
 export const createLead: RequestHandler = async (req, res) => res.status(201).json({ data: await lead.createLead(req.auth!.userId, req.requestId, req.body) });
