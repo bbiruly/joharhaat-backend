@@ -3,7 +3,9 @@ import { expireReservations, reconcileProcessingPayments } from './payment.servi
 import { dispatchVendorSmsOutbox } from './sms.service.js';
 import { aggregateAnalytics } from './advanced-analytics.service.js';
 import { dispatchEmailOutbox } from './email.service.js';
+import { captureAbandonedCarts, winPaidCartLeads } from './lead.service.js';
 let lastAnalyticsRun = 0;
+let lastLeadRun = 0;
 
 export async function runBackgroundCycle(): Promise<void> {
   await expireReservations();
@@ -12,4 +14,6 @@ export async function runBackgroundCycle(): Promise<void> {
   await dispatchVendorSmsOutbox(sms.map((job) => job.id));
   await dispatchEmailOutbox();
   if (Date.now() - lastAnalyticsRun > 15 * 60_000) { lastAnalyticsRun = Date.now(); await aggregateAnalytics(); }
+  // Leads board automation: abandoned carts become B2C leads, paid cart leads move to WON.
+  if (Date.now() - lastLeadRun > 10 * 60_000) { lastLeadRun = Date.now(); await captureAbandonedCarts(); await winPaidCartLeads(); }
 }

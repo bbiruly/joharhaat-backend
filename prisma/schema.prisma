@@ -193,6 +193,7 @@ enum AdminNotificationCategory {
   KYC
   PRODUCT
   HAAT
+  LEAD
 }
 
 enum ProductEventType {
@@ -328,6 +329,9 @@ model User {
   hiddenReviews          Review[]                     @relation("ReviewHiddenBy")
   endorsementConfirmations FeaturedEndorsement[]       @relation("EndorsementConfirmer")
   publishedEndorsements  FeaturedEndorsement[]        @relation("EndorsementPublisher")
+  ownedLeads             Lead[]                       @relation("LeadOwner")
+  createdLeads           Lead[]                       @relation("LeadCreator")
+  leadActivities         LeadActivity[]               @relation("LeadActivityActor")
 
   @@map("users")
 }
@@ -403,13 +407,42 @@ model Category {
   displayOrder         Int                   @default(0) @map("display_order")
   isFeatured           Boolean               @default(false) @map("is_featured")
   isActive             Boolean               @default(true) @map("is_active")
+  /// The Kolhan brand (Fuzz Beauty Bar, Safai+, or Kolhan itself for
+  /// cross-brand sets) that sells this category. Products take their brand
+  /// from their category. Null for legacy marketplace categories.
+  brandId              String?               @map("brand_id")
   createdAt            DateTime              @default(now()) @map("created_at")
   updatedAt            DateTime              @updatedAt @map("updated_at")
+  brand                Brand?                @relation(fields: [brandId], references: [id], onDelete: Restrict)
   products             Product[]
   managedHaatOverrides ManagedHaatOverride[]
 
   @@index([isActive, displayOrder])
+  @@index([brandId])
   @@map("categories")
+}
+
+/// Kolhan is the parent brand; Fuzz Beauty Bar and Safai+ are its sub-brands.
+/// One level only: a brand with a parent cannot itself be a parent.
+model Brand {
+  id            String     @id @default(cuid())
+  slug          String     @unique
+  name          String
+  nameHi        String?    @map("name_hi")
+  description   String?
+  descriptionHi String?    @map("description_hi")
+  parentId      String?    @map("parent_id")
+  displayOrder  Int        @default(0) @map("display_order")
+  isActive      Boolean    @default(true) @map("is_active")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+  parent        Brand?     @relation("BrandFamily", fields: [parentId], references: [id], onDelete: Restrict)
+  children      Brand[]    @relation("BrandFamily")
+  categories    Category[]
+
+  @@index([isActive, displayOrder])
+  @@index([parentId])
+  @@map("brands")
 }
 
 model WeeklyHaat {
@@ -456,6 +489,16 @@ model Product {
   careInstructions String?                 @map("care_instructions")
   dispatchEstimate String?                 @map("dispatch_estimate")
   returnPolicy     String?                 @map("return_policy")
+  /// Packaged-goods declarations shown on the product page. Publishing a
+  /// Kolhan product requires manufacturer, origin and customer care.
+  ingredients         String?
+  howToUse            String?              @map("how_to_use")
+  safetyWarnings      String?              @map("safety_warnings")
+  shelfLife           String?              @map("shelf_life")
+  countryOfOrigin     String?              @map("country_of_origin")
+  manufacturerName    String?              @map("manufacturer_name")
+  manufacturerAddress String?              @map("manufacturer_address")
+  customerCare        String?              @map("customer_care")
   createdAt        DateTime                @default(now()) @map("created_at")
   updatedAt        DateTime                @updatedAt @map("updated_at")
   vendor           Vendor                  @relation(fields: [vendorId], references: [id], onDelete: Restrict)
@@ -501,6 +544,10 @@ model ProductVariant {
   sku             String                  @unique
   label           String
   price           Decimal                 @db.Decimal(12, 2)
+  /// Maximum retail price printed on the pack; the selling price may not exceed it.
+  mrp             Decimal?                @db.Decimal(12, 2)
+  /// Declared net quantity, e.g. "100 g" or "3 x 75 g".
+  netQuantity     String?                 @map("net_quantity")
   stock           Int                     @default(0)
   lowStock        Boolean                 @default(true) @map("low_stock")
   version         Int                     @default(0)
@@ -681,6 +728,7 @@ model Cart {
   customer          User                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   items             CartItem[]
   order             Order?
+  lead              Lead?
 
   @@index([customerId, abandonmentStatus])
   @@index([abandonmentStatus, updatedAt])
@@ -1656,4 +1704,116 @@ model StockMovement {
   @@index([itemId, movedAt])
   @@index([batchId, movedAt])
   @@map("stock_movements")
+}
+
+/// Sales pipeline stage. WON and LOST close a lead; moving it back to an open
+/// stage reopens it.
+enum LeadStage {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+/// B2B: hotels, distributors, retailers, bulk buyers. B2C: individual shoppers.
+enum LeadSegment {
+  B2B
+  B2C
+}
+
+enum LeadPartnerType {
+  DISTRIBUTOR
+  RETAILER
+  BULK_BUYER
+  INSTITUTION
+}
+
+enum LeadSource {
+  WEBSITE_HOSPITALITY
+  WHATSAPP
+  PHONE
+  EMAIL
+  REFERRAL
+  WALK_IN
+  INFLUENCER
+  OTHER
+  WEBSITE_PARTNER
+  WEBSITE_CALLBACK
+  ABANDONED_CART
+}
+
+enum LeadActivityType {
+  CREATED
+  NOTE
+  CALL
+  STAGE_CHANGED
+  UPDATED
+  ENQUIRY_REPEATED
+  CART_ABANDONED
+  ORDER_PAID
+}
+
+/// A sales lead on the admin Kanban board (hotel bulk quotes, distributors,
+/// retailers). `position` orders cards inside a stage column: a card dropped
+/// between two others takes the midpoint, so a move rewrites one row.
+model Lead {
+  id             String         @id @default(cuid())
+  businessName   String         @map("business_name") @db.VarChar(160)
+  contactPerson  String         @map("contact_person") @db.VarChar(120)
+  mobile         String?        @db.VarChar(32)
+  email          String?        @db.VarChar(255)
+  city           String?        @db.VarChar(120)
+  segment        LeadSegment    @default(B2B)
+  partnerType    LeadPartnerType? @map("partner_type")
+  source         LeadSource
+  stage          LeadStage      @default(NEW)
+  position       Float          @default(0)
+  /// What the lead asked about, as the operator or the website form wrote it.
+  products       String[]       @default([])
+  quantityNote   String?        @map("quantity_note") @db.VarChar(200)
+  expectedValue  Decimal?       @map("expected_value") @db.Decimal(12, 2)
+  ownerId        String?        @map("owner_id")
+  nextFollowUpAt DateTime?      @map("next_follow_up_at")
+  lostReason     String?        @map("lost_reason") @db.VarChar(500)
+  closedAt       DateTime?      @map("closed_at")
+  version        Int            @default(0)
+  /// The abandoned cart this lead was opened for; its paid order wins the lead.
+  cartId         String?        @unique @map("cart_id")
+  /// Null when the lead came from the public website form or the worker.
+  createdById    String?        @map("created_by_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  owner          User?          @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdBy      User?          @relation("LeadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  cart           Cart?          @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  activities     LeadActivity[]
+
+  @@index([stage, position])
+  @@index([segment, stage])
+  @@index([ownerId, stage])
+  @@index([nextFollowUpAt])
+  @@index([mobile])
+  @@index([email])
+  @@map("leads")
+}
+
+/// The timeline on a lead: notes, calls, stage moves and repeat enquiries.
+model LeadActivity {
+  id        String           @id @default(cuid())
+  leadId    String           @map("lead_id")
+  /// Null when the website wrote the entry.
+  actorId   String?          @map("actor_id")
+  type      LeadActivityType
+  body      String?          @db.VarChar(2000)
+  fromStage LeadStage?       @map("from_stage")
+  toStage   LeadStage?       @map("to_stage")
+  createdAt DateTime         @default(now()) @map("created_at")
+  lead      Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actor     User?            @relation("LeadActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@map("lead_activities")
 }

@@ -10,6 +10,7 @@ const FINANCE = 'payouts:manage' as const;
 const defaultAccounts = [
   ['1000', 'Cash on hand', BooksAccountType.ASSET, true, false],
   ['1010', 'Bank account', BooksAccountType.ASSET, true, false],
+  ['1020', 'Payment gateway clearing', BooksAccountType.ASSET, true, false],
   ['1100', 'Accounts receivable', BooksAccountType.ASSET, false, false],
   ['1200', 'Inventory', BooksAccountType.ASSET, false, false],
   ['2000', 'Accounts payable', BooksAccountType.LIABILITY, false, false],
@@ -21,7 +22,7 @@ const defaultAccounts = [
   ['6000', 'Operating expenses', BooksAccountType.EXPENSE, false, false],
 ] as const;
 
-async function requireSettings(tx: Prisma.TransactionClient | typeof prisma = prisma) {
+export async function requireSettings(tx: Prisma.TransactionClient | typeof prisma = prisma) {
   const settings = await tx.booksSettings.findUnique({ where: { id: 'kolhan' } });
   if (!settings) throw new ApiError(409, 'Set up Kolhan books before adding records.', 'BOOKS_SETUP_REQUIRED');
   return settings;
@@ -38,7 +39,7 @@ function parseDay(value: string) {
   return date;
 }
 
-async function assertOpenDate(tx: Prisma.TransactionClient, date: Date, startDate: Date) {
+export async function assertOpenDate(tx: Prisma.TransactionClient, date: Date, startDate: Date) {
   await lockBooks(tx);
   assertWithinBooksStart(date, startDate);
   const closed = await tx.booksPeriod.findFirst({ where: { status: BooksPeriodStatus.CLOSED, startsOn: { lte: date }, endsOn: { gte: date } } });

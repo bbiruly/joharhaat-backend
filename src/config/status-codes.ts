@@ -257,6 +257,18 @@ export const CATALOG_EVENTS = entry({
     hi: 'उत्पाद श्रेणी हटाई गई',
     severity: AdminNotificationSeverity.WARNING,
   },
+  BRAND_CREATED: {
+    code: 'C013',
+    en: 'Brand created',
+    hi: 'ब्रांड बनाया गया',
+    category: AdminNotificationCategory.PRODUCT,
+  },
+  BRAND_UPDATED: {
+    code: 'C014',
+    en: 'Brand updated',
+    hi: 'ब्रांड बदला गया',
+    category: AdminNotificationCategory.PRODUCT,
+  },
   PRODUCT_TAX_UPDATED: {
     code: 'C012',
     en: 'Product tax classification updated',
@@ -404,6 +416,7 @@ export const ADMIN_EVENTS = entry({
   ENDORSEMENT_UNPUBLISHED: { code: 'A035', en: 'Featured endorsement unpublished', hi: 'विशेष प्रशंसापत्र अप्रकाशित किया गया' },
   ENDORSEMENT_ARCHIVED: { code: 'A036', en: 'Featured endorsement archived', hi: 'विशेष प्रशंसापत्र संग्रहीत किया गया' },
   BOOKS_SETUP_SAVED: { code: 'A037', en: 'Kolhan books configured', hi: 'कोल्हान बहीखाता सेटअप किया गया' },
+  BOOKS_ONLINE_ORDERS_POSTED: { code: 'A055', en: 'Online orders posted to Kolhan Books', hi: 'ऑनलाइन ऑर्डर Kolhan बहीखाते में दर्ज किए गए' },
   BOOKS_ENTRY_POSTED: { code: 'A038', en: 'Accounting entry posted', hi: 'लेखांकन प्रविष्टि पोस्ट की गई' },
   BOOKS_ENTRY_REVERSED: { code: 'A039', en: 'Accounting entry reversed', hi: 'लेखांकन प्रविष्टि रिवर्स की गई' },
   BOOKS_PERIOD_CLOSED: { code: 'A040', en: 'Accounting period closed', hi: 'लेखांकन अवधि बंद की गई' },
@@ -416,6 +429,15 @@ export const ADMIN_EVENTS = entry({
   PAYROLL_PAID: { code: 'A047', en: 'Payroll marked as paid', hi: 'वेतन भुगतान दर्ज किया गया' },
   EMPLOYEE_GOAL_SAVED: { code: 'A048', en: 'Employee goal saved', hi: 'कर्मचारी लक्ष्य सहेजा गया' },
   EMPLOYEE_REVIEW_RECORDED: { code: 'A049', en: 'Employee performance review recorded', hi: 'कर्मचारी प्रदर्शन समीक्षा दर्ज की गई' },
+  CATALOG_PRODUCT_CREATED: { code: 'A051', en: 'Product created by operations', hi: 'ऑपरेशंस ने उत्पाद बनाया' },
+  CATALOG_PRODUCT_UPDATED: { code: 'A052', en: 'Product edited by operations', hi: 'ऑपरेशंस ने उत्पाद बदला' },
+  CATALOG_PRODUCT_STATE_CHANGED: { code: 'A053', en: 'Product published, unpublished or archived by operations', hi: 'ऑपरेशंस ने उत्पाद प्रकाशित, अप्रकाशित या संग्रहीत किया' },
+  CATALOG_STOCK_UPDATED: { code: 'A054', en: 'Stock updated by operations', hi: 'ऑपरेशंस ने स्टॉक बदला' },
+  ORDER_FULFILLMENT_UPDATED: { code: 'A050', en: 'Order fulfilment updated by operations', hi: 'ऑपरेशंस ने ऑर्डर की डिलीवरी स्थिति बदली' },
+  LEAD_CREATED: { code: 'A056', en: 'Sales lead added', hi: 'बिक्री लीड जोड़ी गई' },
+  LEAD_UPDATED: { code: 'A057', en: 'Sales lead details changed', hi: 'बिक्री लीड का विवरण बदला गया' },
+  LEAD_STAGE_CHANGED: { code: 'A058', en: 'Sales lead moved to another stage', hi: 'बिक्री लीड दूसरे चरण में ले जाई गई' },
+  LEAD_NOTE_ADDED: { code: 'A059', en: 'Note or call logged on a sales lead', hi: 'बिक्री लीड पर नोट या कॉल दर्ज की गई' },
 });
 
 /* ------------------------------------------------------------------ lookup */

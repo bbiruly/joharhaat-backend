@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { FulfillmentStatus, JharkhandDistrict, ModerationStatus, PayoutRequestStatus, Prisma, ProductLifecycleStatus, ReservationStatus, VerificationStatus } from '../generated/prisma/client.js';
 import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import { storePolicy } from '../config/store.js';
+import { assertVendorOnboardingOpen, assertVendorPayoutsEnabled } from './store-policy.js';
+import { shippingSeller } from './admin-fulfillment.rules.js';
+import { assertExistingMediaUnchanged } from './admin-catalog.rules.js';
+import { assertVariantPricing } from './product-declarations.rules.js';
 import { recalculateOrderCommissions } from './influencer-commission.service.js';
 import { ApiError } from '../utils/api-error.js';
 import { money } from '../utils/money.js';
@@ -43,11 +48,14 @@ export interface ProductInput {
   district?: JharkhandDistrict; weeklyHaatId?: string; materials?: string; dimensions?: string;
   careInstructions?: string; dispatchEstimate?: string; returnPolicy?: string;
   submitForReview?: boolean;
-  variants: { sku: string; label: string; price: number; stock: number }[];
+  /** Packaged-goods declarations. Undefined leaves a stored value as it is; null clears it. */
+  ingredients?: string | null; howToUse?: string | null; safetyWarnings?: string | null; shelfLife?: string | null;
+  countryOfOrigin?: string | null; manufacturerName?: string | null; manufacturerAddress?: string | null; customerCare?: string | null;
+  variants: { sku: string; label: string; price: number; stock: number; mrp?: number | null; netQuantity?: string | null }[];
   media?: { objectKey: string; url: string; mimeType: string; altText: string; sortOrder: number; isCover: boolean; width?: number; height?: number }[];
 }
 
-type ProductUpdateInput = Omit<ProductInput, 'variants' | 'media'> & {
+export type ProductUpdateInput = Omit<ProductInput, 'variants' | 'media'> & {
   variants: (ProductInput['variants'][number] & { id?: string })[];
   media?: (NonNullable<ProductInput['media']>[number] & { id?: string })[];
 };
@@ -274,38 +282,99 @@ export async function submitProductDraft(userId: string, id: string) {
 
 export async function createProduct(userId: string, input: ProductInput) {
   const vendor = await vendorFor(userId);
+  return createProductFor(vendor.id, input, {
+    lifecycleStatus: input.submitForReview ? ProductLifecycleStatus.PENDING_REVIEW : ProductLifecycleStatus.DRAFT,
+    isPublished: false,
+    submittedAt: input.submitForReview ? new Date() : null,
+  });
+}
+
+const declarationFields = ['ingredients', 'howToUse', 'safetyWarnings', 'shelfLife', 'countryOfOrigin', 'manufacturerName', 'manufacturerAddress', 'customerCare'] as const;
+
+/** Declaration columns to write: trimmed text, null when cleared, absent when not sent. */
+function declarationData(input: Pick<ProductInput, (typeof declarationFields)[number]>) {
+  const data: Partial<Record<(typeof declarationFields)[number], string | null>> = {};
+  for (const field of declarationFields) {
+    const value = input[field];
+    if (value !== undefined) data[field] = value?.trim() || null;
+  }
+  return data;
+}
+
+/** Variant MRP and net quantity to write, with the same undefined/null rule. */
+function variantDeclarationData(variant: { mrp?: number | null; netQuantity?: string | null }) {
+  return {
+    ...(variant.mrp !== undefined ? { mrp: variant.mrp === null ? null : new Prisma.Decimal(variant.mrp) } : {}),
+    ...(variant.netQuantity !== undefined ? { netQuantity: variant.netQuantity?.trim() || null } : {}),
+  };
+}
+
+export interface ProductSaveState {
+  lifecycleStatus: ProductLifecycleStatus;
+  isPublished: boolean;
+  submittedAt?: Date | null;
+  reviewedAt?: Date | null;
+  reviewerId?: string | null;
+  taxHsnCode?: string | null;
+  gstRate?: Prisma.Decimal | null;
+}
+
+/**
+ * Product creation shared by the vendor workspace and Kolhan operations.
+ * `confirmUploadsAs` confirms every photo against that uploader first; the
+ * vendor path has historically created products without photos (they arrive
+ * through drafts), so it passes none.
+ */
+export async function createProductFor(vendorId: string, input: ProductInput, state: ProductSaveState, confirmUploadsAs?: string) {
   if (!input.variants.length) throw new ApiError(422, 'At least one variant is required.', 'VARIANT_REQUIRED');
+  assertVariantPricing(input.variants);
   if (new Set(input.variants.map((item) => item.sku.toUpperCase())).size !== input.variants.length) throw new ApiError(422, 'Every variant SKU must be unique.', 'DUPLICATE_SKU');
-  const duplicate = await prisma.product.findFirst({ where: { vendorId: vendor.id, name: { equals: input.name, mode: 'insensitive' }, lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED } } });
+  const duplicate = await prisma.product.findFirst({ where: { vendorId, name: { equals: input.name, mode: 'insensitive' }, lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED } } });
   if (duplicate) throw new ApiError(409, 'A product with this name already exists. Edit or duplicate the existing listing.', 'DUPLICATE_PRODUCT');
   const placement = await resolveProductPlacement(input);
   const minPrice = Math.min(...input.variants.map((item) => item.price));
-  const lifecycleStatus = input.submitForReview ? ProductLifecycleStatus.PENDING_REVIEW : ProductLifecycleStatus.DRAFT;
+  if (confirmUploadsAs) for (const item of input.media ?? []) await objectStorage.confirmUpload(item.objectKey, confirmUploadsAs);
   const media = input.media?.map((item) => ({ ...item, url: publicMediaUrl(item.objectKey) }));
-  return prisma.product.create({ data: { vendorId: vendor.id, categoryId: input.categoryId, name: input.name, slug: input.slug, description: input.description, artisanStory: input.artisanStory ?? null, district: placement.district, weeklyHaatId: placement.weeklyHaatId, weeklyHaatDay: placement.weeklyHaatDay, minPrice, isPublished: false, lifecycleStatus, submittedAt: input.submitForReview ? new Date() : null, materials: input.materials ?? null, dimensions: input.dimensions ?? null, careInstructions: input.careInstructions ?? null, dispatchEstimate: input.dispatchEstimate ?? null, returnPolicy: input.returnPolicy ?? null, variants: { create: input.variants.map((item) => ({ ...item, sku: item.sku.toUpperCase(), lowStock: item.stock < env.LOW_STOCK_THRESHOLD })) }, ...(media?.length ? { media: { create: media } } : {}) }, include: productInclude });
+  return prisma.product.create({ data: { vendorId, categoryId: input.categoryId, name: input.name, slug: input.slug, description: input.description, artisanStory: input.artisanStory ?? null, district: placement.district, weeklyHaatId: placement.weeklyHaatId, weeklyHaatDay: placement.weeklyHaatDay, minPrice, ...state, materials: input.materials ?? null, dimensions: input.dimensions ?? null, careInstructions: input.careInstructions ?? null, dispatchEstimate: input.dispatchEstimate ?? null, returnPolicy: input.returnPolicy ?? null, ...declarationData(input), variants: { create: input.variants.map((item) => ({ sku: item.sku.toUpperCase(), label: item.label, price: item.price, stock: item.stock, lowStock: item.stock < env.LOW_STOCK_THRESHOLD, ...variantDeclarationData(item) })) }, ...(media?.length ? { media: { create: media } } : {}) }, include: productInclude });
 }
 
 export async function updateProduct(userId: string, id: string, input: ProductUpdateInput) {
   const vendor = await vendorFor(userId);
+  return updateProductFor(vendor.id, id, input, {
+    uploaderId: userId,
+    confirmExistingMedia: true,
+    state: (current) => ({ ...productEditReviewState(current.lifecycleStatus), submittedAt: new Date(), reviewedAt: null, reviewerId: null }),
+  });
+}
+
+/**
+ * Product edits shared by the vendor workspace and Kolhan operations.
+ * Vendors re-confirm every photo against their own uploads and send the
+ * product back to review; operations confirm only new photos, keep existing
+ * keys unchanged, and keep the product's publication state.
+ */
+export async function updateProductFor(vendorId: string, id: string, input: ProductUpdateInput, options: { uploaderId: string; confirmExistingMedia: boolean; state: (current: { lifecycleStatus: ProductLifecycleStatus; isPublished: boolean }) => ProductSaveState }) {
   const current = await prisma.product.findFirst({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId },
     include: productInclude,
   });
   if (!current) throw new ApiError(404, 'Product was not found.', 'PRODUCT_NOT_FOUND');
-  const reviewState = productEditReviewState(current.lifecycleStatus);
+  const reviewState = options.state(current);
   if (!input.variants.length) throw new ApiError(422, 'At least one variant is required.', 'VARIANT_REQUIRED');
+  assertVariantPricing(input.variants);
   const mediaInput = input.media ?? [];
   if (!mediaInput.length) throw new ApiError(422, 'At least one product photo is required.', 'PRODUCT_INCOMPLETE');
   const skus = input.variants.map((item) => item.sku.trim().toUpperCase());
   if (new Set(skus).size !== skus.length) throw new ApiError(422, 'Every variant SKU must be unique.', 'DUPLICATE_SKU');
 
   const duplicate = await prisma.product.findFirst({
-    where: { vendorId: vendor.id, id: { not: id }, name: { equals: input.name, mode: 'insensitive' }, lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED } },
+    where: { vendorId, id: { not: id }, name: { equals: input.name, mode: 'insensitive' }, lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED } },
     select: { id: true },
   });
   if (duplicate) throw new ApiError(409, 'A product with this name already exists.', 'DUPLICATE_PRODUCT');
   const placement = await resolveProductPlacement(input);
-  for (const media of mediaInput) await objectStorage.confirmUpload(media.objectKey, userId);
+  if (!options.confirmExistingMedia) assertExistingMediaUnchanged(mediaInput, new Map(current.media.map((media) => [media.id, media.objectKey])));
+  for (const media of mediaInput) if (options.confirmExistingMedia || !media.id) await objectStorage.confirmUpload(media.objectKey, options.uploaderId);
 
   const existingVariants = new Map(current.variants.map((variant) => [variant.id, variant]));
   const existingMedia = new Map(current.media.map((media) => [media.id, media]));
@@ -323,7 +392,6 @@ export async function updateProduct(userId: string, id: string, input: ProductUp
     if (media.id) submittedMediaIds.add(media.id);
   }
 
-  const now = new Date();
   return prisma.$transaction(async (tx) => {
     for (const variant of current.variants.filter((item) => !submittedVariantIds.has(item.id))) {
       const [orderItems, cartItems, reservations] = await Promise.all([
@@ -345,6 +413,7 @@ export async function updateProduct(userId: string, id: string, input: ProductUp
         lowStock: variant.stock < env.LOW_STOCK_THRESHOLD,
         isActive: true,
         version: { increment: 1 },
+        ...variantDeclarationData(variant),
       };
       if (existing) {
         submittedVariantIds.add(existing.id);
@@ -385,11 +454,9 @@ export async function updateProduct(userId: string, id: string, input: ProductUp
         careInstructions: input.careInstructions?.trim() || null,
         dispatchEstimate: input.dispatchEstimate?.trim() || null,
         returnPolicy: input.returnPolicy?.trim() || null,
+        ...declarationData(input),
         minPrice: Math.min(...input.variants.map((item) => item.price)),
         ...reviewState,
-        submittedAt: now,
-        reviewedAt: null,
-        reviewerId: null,
         moderationReason: null,
       },
       include: productInclude,
@@ -412,7 +479,11 @@ export async function archiveProduct(userId: string, id: string) {
 
 export async function updateStock(userId: string, variantId: string, stock: number, expectedVersion?: number) {
   const vendor = await vendorFor(userId);
-  const variant = await prisma.productVariant.findFirst({ where: { id: variantId, product: { vendorId: vendor.id } } });
+  return updateStockFor(vendor.id, variantId, stock, expectedVersion);
+}
+
+export async function updateStockFor(vendorId: string, variantId: string, stock: number, expectedVersion?: number) {
+  const variant = await prisma.productVariant.findFirst({ where: { id: variantId, product: { vendorId } } });
   if (!variant) throw new ApiError(404, 'Variant was not found.', 'VARIANT_NOT_FOUND');
   if (expectedVersion !== undefined && variant.version !== expectedVersion) throw new ApiError(409, 'Stock changed in another session. Refresh and try again.', 'STOCK_VERSION_CONFLICT', { currentStock: variant.stock, currentVersion: variant.version });
   return prisma.productVariant.update({ where: { id: variantId }, data: { stock, lowStock: stock < env.LOW_STOCK_THRESHOLD, version: { increment: 1 } } });
@@ -425,18 +496,32 @@ export function assertVendorOrderTransition(input: { current: FulfillmentStatus;
 }
 export async function transitionOrder(userId: string, id: string, status: FulfillmentStatus, shipment: { carrierName?: string; carrierTrackingId?: string } = {}) {
   const vendor = await vendorFor(userId);
+  return transitionVendorOrderFor(vendor.id, userId, id, status, shipment, 'Updated by vendor.');
+}
+
+type OrderTransitionHook = (tx: Prisma.TransactionClient, change: { previous: FulfillmentStatus; next: FulfillmentStatus; orderId: string }) => Promise<void>;
+
+/**
+ * The one fulfilment state machine, shared by the vendor workspace and by
+ * Kolhan operations in the admin panel. `afterUpdate` runs inside the same
+ * transaction, so an admin audit row commits or rolls back with the change.
+ */
+export async function transitionVendorOrderFor(vendorId: string, actorUserId: string, id: string, status: FulfillmentStatus, shipment: { carrierName?: string; carrierTrackingId?: string }, note: string, afterUpdate?: OrderTransitionHook) {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM vendor_orders WHERE id = ${id} AND vendor_id = ${vendor.id} FOR UPDATE`);
-    const order = await tx.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { order: { select: { paymentStatus: true } } } });
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM vendor_orders WHERE id = ${id} AND vendor_id = ${vendorId} FOR UPDATE`);
+    const order = await tx.vendorOrder.findFirst({ where: { id, vendorId }, include: { order: { select: { paymentStatus: true } } } });
     if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND');
     assertVendorOrderTransition({ current: order.status, next: status, paymentStatus: order.order.paymentStatus, ...shipment });
-    const updated = await tx.vendorOrder.update({ where: { id }, data: { status, ...(status === FulfillmentStatus.DELIVERED ? { deliveredAt: new Date() } : {}), ...(status === FulfillmentStatus.SHIPPED ? { carrierName: shipment.carrierName!.trim(), carrierTrackingId: shipment.carrierTrackingId!.trim() } : {}), statusLogs: { create: { status, actorUserId: userId, note: status === FulfillmentStatus.SHIPPED ? `Carrier: ${shipment.carrierName!.trim()}; tracking: ${shipment.carrierTrackingId!.trim()}` : 'Updated by vendor.' } } }, include: { items: true, statusLogs: true } });
+    const updated = await tx.vendorOrder.update({ where: { id }, data: { status, ...(status === FulfillmentStatus.DELIVERED ? { deliveredAt: new Date() } : {}), ...(status === FulfillmentStatus.SHIPPED ? { carrierName: shipment.carrierName!.trim(), carrierTrackingId: shipment.carrierTrackingId!.trim() } : {}), statusLogs: { create: { status, actorUserId, note: status === FulfillmentStatus.SHIPPED ? `Carrier: ${shipment.carrierName!.trim()}; tracking: ${shipment.carrierTrackingId!.trim()}` : note } } }, include: { items: true, statusLogs: true } });
     await recalculateOrderCommissions(tx, order.orderId);
+    if (afterUpdate) await afterUpdate(tx, { previous: order.status, next: status, orderId: order.orderId });
     return updated;
   });
 }
-export async function shippingLabel(userId: string, id: string) { const vendor = await vendorFor(userId); const order = await prisma.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { items: true, order: true } }); if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND'); return { trackingId: order.trackingId, carrierName: order.carrierName, carrierTrackingId: order.carrierTrackingId, vendor: vendor.businessName, recipientName: order.order.recipientName, recipientMobile: order.order.recipientMobile, addressLine1: order.order.addressLine1, addressLine2: order.order.addressLine2, district: order.order.district, state: order.order.recipientState, postalCode: order.order.postalCode, items: order.items }; }
+export async function shippingLabel(userId: string, id: string) { const vendor = await vendorFor(userId); return shippingLabelFor(vendor, id); }
+export async function shippingLabelFor(vendor: { id: string; businessName: string }, id: string) { const order = await prisma.vendorOrder.findFirst({ where: { id, vendorId: vendor.id }, include: { items: true, order: true } }); if (!order) throw new ApiError(404, 'Vendor order was not found.', 'VENDOR_ORDER_NOT_FOUND'); return { trackingId: order.trackingId, carrierName: order.carrierName, carrierTrackingId: order.carrierTrackingId, vendor: vendor.businessName, seller: shippingSeller(env, vendor.businessName), recipientName: order.order.recipientName, recipientMobile: order.order.recipientMobile, addressLine1: order.order.addressLine1, addressLine2: order.order.addressLine2, district: order.order.district, state: order.order.recipientState, postalCode: order.order.postalCode, items: order.items }; }
 export async function requestPayout(userId: string) {
+  assertVendorPayoutsEnabled(storePolicy);
   const vendor = await vendorFor(userId);
   const approvedDestination = await prisma.vendorApplication.findFirst({ where: { ownerUserId: userId, status: ModerationStatus.APPROVED }, select: { id: true } });
   if (!approvedDestination) throw new ApiError(422, 'An approved payout destination is required.', 'PAYOUT_DESTINATION_REQUIRED');
@@ -452,6 +537,7 @@ export async function requestPayout(userId: string) {
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 export async function submitApplication(userId: string, input: any) {
+  assertVendorOnboardingOpen(storePolicy);
   const existing = await prisma.vendorApplication.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { documents: true } });
   if (existing) {
     if (existing.ownerUserId !== userId) throw new ApiError(409, 'This application key belongs to another account.', 'APPLICATION_KEY_CONFLICT');

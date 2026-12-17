@@ -31,6 +31,8 @@ import { resendWebhook } from '../controllers/webhook.controller.js';
 import * as deliveryController from '../controllers/delivery.controller.js';
 import { BooksAccountType, BooksPartyType, BooksSalesChannel, StockItemType, StockMovementType } from '../generated/prisma/client.js';
 import { booksListRequestSchema } from '../services/books-listing-rules.js';
+import { categoryInput } from '../schemas/category.schema.js';
+import { leadActivityInput, leadBoardQuery, leadInput, leadMoveInput, websiteLeadInput } from '../schemas/lead.schema.js';
 
 export const apiRouter: ExpressRouter = Router();
 const deliveryCsvText = text({ type: ['text/csv', 'text/plain'], limit: '25mb' });
@@ -43,9 +45,9 @@ const searchLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders:
 const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a few minutes.' } } });
 /** Blanket ceiling for every authenticated write path. */
 const writeLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Slow down and try again.' } } });
-const productVariantInput = z.object({ sku: z.string().trim().min(3).max(80), label: z.string().trim().min(1).max(60), price: z.number().positive().max(1_000_000), stock: z.number().int().nonnegative().max(1_000_000) });
+const productVariantInput = z.object({ sku: z.string().trim().min(3).max(80), label: z.string().trim().min(1).max(60), price: z.number().positive().max(1_000_000), stock: z.number().int().nonnegative().max(1_000_000), mrp: z.number().positive().max(1_000_000).nullable().optional(), netQuantity: z.string().trim().min(1).max(40).nullable().optional() });
 const productMediaInput = z.object({ objectKey: z.string().startsWith('public/product/'), url: z.string().url(), mimeType: z.enum(['image/jpeg','image/png','image/webp']), altText: z.string().trim().min(3).max(200), sortOrder: z.number().int().nonnegative(), isCover: z.boolean(), width: z.number().int().positive().optional(), height: z.number().int().positive().optional() });
-const productInput = z.object({ name: z.string().trim().min(3).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), description: z.string().trim().min(20).max(3000), artisanStory: z.string().trim().min(40).max(3000).optional(), categoryId: z.string().min(1), district: z.enum(JharkhandDistrict).optional(), weeklyHaatId: z.string().min(1).optional(), materials: z.string().trim().max(500).optional(), dimensions: z.string().trim().max(200).optional(), careInstructions: z.string().trim().max(1000).optional(), dispatchEstimate: z.string().trim().max(160).optional(), returnPolicy: z.string().trim().max(1000).optional(), submitForReview: z.boolean().optional(), variants: z.array(productVariantInput).min(1).max(25), media: z.array(productMediaInput).max(8).optional() }).strict();
+const productInput = z.object({ name: z.string().trim().min(3).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), description: z.string().trim().min(20).max(3000), artisanStory: z.string().trim().min(40).max(3000).optional(), categoryId: z.string().min(1), district: z.enum(JharkhandDistrict).optional(), weeklyHaatId: z.string().min(1).optional(), materials: z.string().trim().max(500).optional(), dimensions: z.string().trim().max(200).optional(), careInstructions: z.string().trim().max(1000).optional(), dispatchEstimate: z.string().trim().max(160).optional(), returnPolicy: z.string().trim().max(1000).optional(), ingredients: z.string().trim().max(3000).nullable().optional(), howToUse: z.string().trim().max(2000).nullable().optional(), safetyWarnings: z.string().trim().max(1000).nullable().optional(), shelfLife: z.string().trim().max(80).nullable().optional(), countryOfOrigin: z.string().trim().max(80).nullable().optional(), manufacturerName: z.string().trim().max(160).nullable().optional(), manufacturerAddress: z.string().trim().max(400).nullable().optional(), customerCare: z.string().trim().max(300).nullable().optional(), submitForReview: z.boolean().optional(), variants: z.array(productVariantInput).min(1).max(25), media: z.array(productMediaInput).max(8).optional() }).strict();
 const productUpdateInput = productInput.extend({
   variants: z.array(productVariantInput.extend({ id: z.string().min(1).optional() })).min(1).max(25),
   media: z.array(productMediaInput.extend({ id: z.string().min(1).optional() })).max(8).optional(),
@@ -78,7 +80,10 @@ const productDraftPayload = z.object({
     height: z.number().int().positive().optional(),
   }).strict()).max(8).optional(),
 }).strict();
-const categoryInput = z.object({ name: z.string().trim().min(2).max(100), nameHi: z.string().trim().min(2).max(100).optional(), description: z.string().trim().max(240).optional(), descriptionHi: z.string().trim().max(240).optional(), displayOrder: z.number().int().min(0).max(10_000), isFeatured: z.boolean() }).strict();
+const catalogTaxInput = { taxHsnCode: z.string().trim().regex(/^\d{4,8}$/).nullable().optional(), gstRate: z.number().finite().min(0).max(100).nullable().optional() };
+const catalogProductInput = productInput.omit({ submitForReview: true }).extend({ ...catalogTaxInput, publish: z.boolean().optional() }).strict();
+const catalogProductUpdateInput = productUpdateInput.omit({ submitForReview: true }).extend(catalogTaxInput).strict();
+const brandInput = z.object({ name: z.string().trim().min(2).max(80), nameHi: z.string().trim().min(2).max(80).optional(), description: z.string().trim().max(600).optional(), descriptionHi: z.string().trim().max(600).optional(), parentId: z.string().trim().min(1).nullable().optional(), displayOrder: z.number().int().min(0).max(10_000) }).strict();
 const applicationInput = z.object({ idempotencyKey: z.string().min(8).max(128), ownerName: z.string().trim().min(2).max(100), collectiveName: z.string().trim().min(2).max(160), email: z.string().email(), mobile: z.string().regex(/^[6-9]\d{9}$/), district: z.enum(JharkhandDistrict), category: z.string().min(2).max(80), msmeNumber: z.string().regex(/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/), phoneVerified: z.literal(true), aadhaarVerified: z.literal(true), accountHolderName: z.string().min(2).max(100), bankLastFour: z.string().regex(/^\d{4}$/), ifsc: z.string().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/), verificationReference: z.string().max(160).optional(), story: z.string().min(80).max(1500), msmeCertificate: z.object({ objectKey: z.string().startsWith('private/msme/'), fileName: z.string().min(1).max(120), mimeType: z.enum(['application/pdf','image/jpeg','image/png']), size: z.number().int().positive().max(5_000_000) }) });
 
 /**
@@ -105,6 +110,9 @@ apiRouter.get('/health/ready', asyncHandler(async (_request, response) => {
 
 apiRouter.get('/products/search', searchLimiter, validate(z.object({ query: productSearchQuerySchema })), asyncHandler(productSearchController));
 apiRouter.get('/categories', asyncHandler(catalogController.categories));
+apiRouter.get('/store', asyncHandler(catalogController.store));
+apiRouter.get('/brands', asyncHandler(catalogController.brands));
+apiRouter.get('/brands/:slug', asyncHandler(catalogController.brand));
 apiRouter.get('/districts', asyncHandler(catalogController.districts));
 apiRouter.get('/haats', asyncHandler(catalogController.haats));
 apiRouter.get('/homepage-video', asyncHandler(catalogController.homepageVideo));
@@ -205,6 +213,8 @@ apiRouter.get('/admin/analytics', authenticate, authorize(UserRole.ADMIN), async
 const booksMoney = z.string().regex(/^\d+(?:\.\d{1,2})?$/);
 apiRouter.get('/admin/books', authenticate, authorize(UserRole.ADMIN), asyncHandler(booksController.overview));
 apiRouter.get('/admin/books/lists/:resource', authenticate, authorize(UserRole.ADMIN), validate(booksListRequestSchema), asyncHandler(booksController.list));
+apiRouter.get('/admin/books/online-orders', authenticate, authorize(UserRole.ADMIN), asyncHandler(booksController.onlineOrders));
+apiRouter.post('/admin/books/online-orders/sync', authenticate, authorize(UserRole.ADMIN), writeLimiter, asyncHandler(booksController.syncOnlineOrders));
 apiRouter.post('/admin/books/setup', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ startDate: z.string() }) })), asyncHandler(booksController.setup));
 apiRouter.get('/admin/books/accounts', authenticate, authorize(UserRole.ADMIN), asyncHandler(booksController.accounts));
 apiRouter.post('/admin/books/accounts', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ code: z.string().trim().min(2).max(20), name: z.string().trim().min(2).max(120), type: z.enum(BooksAccountType), isCashAccount: z.boolean().optional(), isCostOfGoodsSold: z.boolean().optional() }) })), asyncHandler(booksController.createAccount));
@@ -238,6 +248,8 @@ apiRouter.get('/admin/district-analytics', authenticate, authorize(UserRole.ADMI
 apiRouter.get('/admin/product-analytics-export.csv', authenticate, authorize(UserRole.ADMIN), asyncHandler(advancedAnalyticsController.csv));
 apiRouter.post('/system/analytics/aggregate', optionalSystemKey, authenticate, authorize(UserRole.SYSTEM), asyncHandler(advancedAnalyticsController.aggregate));
 apiRouter.get('/admin/orders', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.orders));
+apiRouter.post('/admin/orders/:id/fulfillment', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams, body: z.object({ status: z.enum(['PACKED','SHIPPED','DELIVERED','RTO','CANCELLED']), carrierName: z.string().trim().min(1).max(100).optional(), carrierTrackingId: z.string().trim().min(1).max(120).optional() }).strict() })), asyncHandler(adminController.fulfillOrder));
+apiRouter.get('/admin/orders/:id/shipping-label', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams })), asyncHandler(adminController.houseShippingLabel));
 apiRouter.post('/admin/orders/:id/correct-status', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:z.object({status:z.enum(['PENDING','PACKED','SHIPPED','DELIVERED','RTO','CANCELLED']),reason:z.string().trim().min(5).max(1000)})})), asyncHandler(adminController.correctOrderStatus));
 apiRouter.get('/admin/payouts', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.payouts));
 apiRouter.post('/admin/payouts/requests/:id/process', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: z.object({}).optional() })), asyncHandler(adminController.processPayoutRequest));
@@ -278,7 +290,7 @@ apiRouter.post('/admin/notifications/read-all', authenticate, authorize(UserRole
 apiRouter.post('/admin/notifications/:id/read', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams})), asyncHandler(adminController.markNotification));
 apiRouter.get('/admin/team', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.team));
 apiRouter.get('/admin/permissions', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.permissionMatrix));
-apiRouter.put('/admin/permissions', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({role:z.enum(['OPERATIONS','FINANCE','MARKETING','MODERATOR']),permissions:z.array(z.enum(['analytics:read','analytics:export','orders:manage','payouts:manage','marketing:manage','moderation:manage','haats:manage','shipping:manage','team:manage','employees:manage'])).max(10)})})), asyncHandler(adminController.setRolePermissions));
+apiRouter.put('/admin/permissions', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({role:z.enum(['OPERATIONS','FINANCE','MARKETING','MODERATOR']),permissions:z.array(z.enum(['analytics:read','analytics:export','orders:manage','payouts:manage','marketing:manage','moderation:manage','haats:manage','shipping:manage','team:manage','employees:manage','leads:manage'])).max(11)})})), asyncHandler(adminController.setRolePermissions));
 // SUPER_ADMIN is absent from both team schemas on purpose: it can never be
 // disabled or demoted through the API, so one granted here would be permanent.
 // admin.service refuses it again — this is the outer of the two gates.
@@ -300,11 +312,34 @@ apiRouter.patch('/admin/employees/payroll/:id/paid', authenticate, authorize(Use
 apiRouter.post('/admin/employees/goals', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({employeeId:z.string().min(1),title:z.string().trim().min(2).max(180),description:z.string().trim().max(1200).nullable().optional(),dueAt:z.iso.date().nullable().optional()}).strict()})), asyncHandler(adminController.saveEmployeeGoal));
 apiRouter.put('/admin/employees/goals/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:z.object({title:z.string().trim().min(2).max(180),description:z.string().trim().max(1200).nullable().optional(),dueAt:z.iso.date().nullable().optional(),status:z.enum(['ACTIVE','COMPLETED','CANCELLED'])}).strict()})), asyncHandler((req,res,next)=>{req.body.id=String(req.params.id);return adminController.saveEmployeeGoal(req,res,next);}));
 apiRouter.post('/admin/employees/reviews', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:z.object({employeeId:z.string().min(1),periodStart:z.iso.date(),periodEnd:z.iso.date(),rating:z.number().int().min(1).max(5),notes:z.string().trim().min(2).max(3000)}).strict()})), asyncHandler(adminController.createEmployeeReview));
+/**
+ * The public bulk-quote form. Anyone can post, so it gets its own tight
+ * per-IP ceiling on top of the schema limits.
+ */
+const leadLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a few minutes.' } } });
+apiRouter.post('/leads', leadLimiter, validate(z.object({ body: websiteLeadInput })), asyncHandler(adminController.submitWebsiteLead));
+apiRouter.get('/admin/leads', authenticate, authorize(UserRole.ADMIN), validate(z.object({ query: leadBoardQuery })), asyncHandler(adminController.leadBoard));
+apiRouter.post('/admin/leads', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: leadInput })), asyncHandler(adminController.createLead));
+apiRouter.get('/admin/leads/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams })), asyncHandler(adminController.leadDetail));
+apiRouter.put('/admin/leads/:id', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: leadInput.extend({ expectedVersion: z.number().int().nonnegative() }).strict() })), asyncHandler(adminController.updateLead));
+apiRouter.post('/admin/leads/:id/move', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: leadMoveInput })), asyncHandler(adminController.moveLead));
+apiRouter.post('/admin/leads/:id/activities', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: leadActivityInput })), asyncHandler(adminController.addLeadActivity));
 apiRouter.get('/admin/haats', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.haats));
 apiRouter.get('/admin/categories', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.categories));
 apiRouter.post('/admin/categories', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:categoryInput})), asyncHandler(adminController.createCategory));
 apiRouter.put('/admin/categories/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:categoryInput})), asyncHandler(adminController.updateCategory));
 apiRouter.patch('/admin/categories/:id/active', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:z.object({isActive:z.boolean()})})), asyncHandler(adminController.setCategoryActive));
+apiRouter.get('/admin/catalog/products', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.catalogProducts));
+apiRouter.get('/admin/catalog/products/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams })), asyncHandler(adminController.catalogProduct));
+apiRouter.post('/admin/catalog/products', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: catalogProductInput })), asyncHandler(adminController.createCatalogProduct));
+apiRouter.put('/admin/catalog/products/:id', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: catalogProductUpdateInput })), asyncHandler(adminController.updateCatalogProduct));
+apiRouter.post('/admin/catalog/products/:id/state', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams, body: z.object({ action: z.enum(['publish','unpublish','archive']) }).strict() })), asyncHandler(adminController.changeCatalogProductState));
+apiRouter.patch('/admin/catalog/variants/:id/stock', authenticate, authorize(UserRole.ADMIN), validate(z.object({ params: idParams, body: z.object({ stock: z.number().int().nonnegative().max(1_000_000), expectedVersion: z.number().int().nonnegative().optional() }).strict() })), asyncHandler(adminController.updateCatalogStock));
+apiRouter.post('/admin/catalog/uploads/presign', authenticate, authorize(UserRole.ADMIN), validate(z.object({ body: z.object({ fileName: z.string().min(1).max(200), mimeType: z.string().min(1), size: z.number().int().positive() }).strict() })), asyncHandler(adminController.presignCatalogUpload));
+apiRouter.get('/admin/brands', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.brands));
+apiRouter.post('/admin/brands', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:brandInput})), asyncHandler(adminController.createBrand));
+apiRouter.put('/admin/brands/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:brandInput})), asyncHandler(adminController.updateBrand));
+apiRouter.patch('/admin/brands/:id/active', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:z.object({isActive:z.boolean()})})), asyncHandler(adminController.setBrandActive));
 apiRouter.delete('/admin/categories/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams})), asyncHandler(adminController.deleteCategory));
 apiRouter.post('/admin/haats', authenticate, authorize(UserRole.ADMIN), validate(z.object({body:haatInput})), asyncHandler(adminController.saveHaat));
 apiRouter.put('/admin/haats/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams,body:haatInput})), asyncHandler(adminController.saveHaat));
