@@ -117,6 +117,7 @@ apiRouter.get('/districts', asyncHandler(catalogController.districts));
 apiRouter.get('/haats', asyncHandler(catalogController.haats));
 apiRouter.get('/homepage-video', asyncHandler(catalogController.homepageVideo));
 apiRouter.get('/featured-endorsements', asyncHandler(catalogController.featuredEndorsements));
+apiRouter.get('/hero-slides', asyncHandler(catalogController.heroSlides));
 apiRouter.get('/products/:id', validate(z.object({ params: idParams })), asyncHandler(catalogController.product));
 
 /* -------------------------------------------------------------- reviews ---
@@ -239,6 +240,29 @@ apiRouter.post('/admin/endorsements/:id/publish', authenticate, authorize(UserRo
 apiRouter.post('/admin/endorsements/:id/unpublish', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams })), asyncHandler(adminController.unpublishEndorsement));
 apiRouter.post('/admin/endorsements/:id/archive', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams })), asyncHandler(adminController.archiveEndorsement));
 apiRouter.post('/admin/endorsements/uploads/presign', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ fileName: z.string().min(1).max(200), mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']), size: z.number().int().positive(), category: z.literal('endorsement') }).strict() })), asyncHandler(adminController.presignEndorsementUpload));
+const heroText = (max: number) => z.string().trim().max(max).nullable();
+const heroDate = z.iso.datetime({ offset: true }).nullable().transform((value) => (value ? new Date(value) : null));
+const heroSlideInput = z.object({
+  productId: z.string().min(1),
+  eyebrowEn: heroText(40), eyebrowHi: heroText(40),
+  titleEn: heroText(70), titleHi: heroText(70),
+  backdropWordEn: heroText(24), backdropWordHi: heroText(24),
+  imageObjectKey: z.string().startsWith('public/hero/').nullable(),
+  imageAltText: heroText(200),
+  theme: z.enum(['FOREST', 'CLAY', 'SAND', 'CHARCOAL']),
+  startsAt: heroDate,
+  endsAt: heroDate,
+}).strict();
+apiRouter.get('/admin/hero-slides', authenticate, authorize(UserRole.ADMIN), validate(z.object({ query: z.object({ includeArchived: z.enum(['true', 'false']).optional() }) })), asyncHandler(adminController.heroSlides));
+apiRouter.post('/admin/hero-slides', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: heroSlideInput })), asyncHandler(adminController.createHeroSlide));
+apiRouter.post('/admin/hero-slides/reorder', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ ids: z.array(z.string().min(1)).min(1).max(100) }).strict() })), asyncHandler(adminController.reorderHeroSlides));
+apiRouter.post('/admin/hero-slides/uploads/presign', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ fileName: z.string().min(1).max(200), mimeType: z.enum(['image/png', 'image/webp']), size: z.number().int().positive().max(2_000_000), category: z.literal('hero').optional() }).strict() })), asyncHandler(adminController.presignHeroImage));
+apiRouter.put('/admin/hero-slides/:id', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: heroSlideInput })), asyncHandler(adminController.updateHeroSlide));
+apiRouter.post('/admin/hero-slides/:id/publish', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams })), asyncHandler(adminController.publishHeroSlide));
+apiRouter.post('/admin/hero-slides/:id/unpublish', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams })), asyncHandler(adminController.unpublishHeroSlide));
+apiRouter.post('/admin/hero-slides/:id/archive', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams })), asyncHandler(adminController.archiveHeroSlide));
+apiRouter.get('/admin/hero-carousel/settings', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.heroCarouselSettings));
+apiRouter.put('/admin/hero-carousel/settings', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ enabled: z.boolean(), autoplayMs: z.number().int().min(3000).max(15000) }).strict() })), asyncHandler(adminController.updateHeroCarouselSettings));
 apiRouter.get('/admin/overview', authenticate, authorize(UserRole.ADMIN), asyncHandler(adminController.overview));
 apiRouter.get('/admin/product-analytics', authenticate, authorize(UserRole.ADMIN), asyncHandler(productAnalyticsController.list));
 apiRouter.get('/admin/product-analytics/:id', authenticate, authorize(UserRole.ADMIN), validate(z.object({params:idParams})), asyncHandler(productAnalyticsController.detail));
