@@ -69,3 +69,16 @@ describe('email templates', () => {
     expect(email.text).toContain('30 minutes');
   });
 });
+
+describe('production AWS region', () => {
+  it('accepts the Mumbai AWS region in production', () => {
+    const configured = parseEnvironment({
+      ...baseEnv, NODE_ENV: 'production',
+      RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'secret123', RAZORPAY_WEBHOOK_SECRET: 'whsecret1',
+      AWS_REGION: 'ap-south-1', AWS_S3_BUCKET: 'bucket', AWS_CLOUDFRONT_DOMAIN: 'cdn.example.com',
+      RESEND_API_KEY: 're_x', RESEND_WEBHOOK_SECRET: 'whsec_x', EMAIL_FROM: 'Shop <a@example.com>',
+      EMAIL_REPLY_TO: 'support@example.com', FRONTEND_BASE_URL: 'https://example.com',
+    });
+    expect(configured.AWS_REGION).toBe('ap-south-1');
+  });
+});
