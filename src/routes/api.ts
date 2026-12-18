@@ -255,6 +255,7 @@ const heroSlideInput = z.object({
 }).strict();
 apiRouter.get('/admin/hero-slides', authenticate, authorize(UserRole.ADMIN), validate(z.object({ query: z.object({ includeArchived: z.enum(['true', 'false']).optional() }) })), asyncHandler(adminController.heroSlides));
 apiRouter.post('/admin/hero-slides', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: heroSlideInput })), asyncHandler(adminController.createHeroSlide));
+apiRouter.get('/admin/hero-slides/products', authenticate, authorize(UserRole.ADMIN), validate(z.object({ query: z.object({ q: z.string().trim().max(100).optional() }) })), asyncHandler(adminController.heroProductOptions));
 apiRouter.post('/admin/hero-slides/reorder', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ ids: z.array(z.string().min(1)).min(1).max(100) }).strict() })), asyncHandler(adminController.reorderHeroSlides));
 apiRouter.post('/admin/hero-slides/uploads/presign', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ body: z.object({ fileName: z.string().min(1).max(200), mimeType: z.enum(['image/png', 'image/webp']), size: z.number().int().positive().max(2_000_000), category: z.literal('hero').optional() }).strict() })), asyncHandler(adminController.presignHeroImage));
 apiRouter.put('/admin/hero-slides/:id', authenticate, authorize(UserRole.ADMIN), writeLimiter, validate(z.object({ params: idParams, body: heroSlideInput })), asyncHandler(adminController.updateHeroSlide));

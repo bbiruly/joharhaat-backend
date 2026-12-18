@@ -111,7 +111,25 @@ describe('hero slide service and routes', () => {
   it('exposes the public list and keeps every admin route behind the admin role', () => {
     expect(routesSource).toContain("apiRouter.get('/hero-slides', asyncHandler(catalogController.heroSlides))");
     const adminRoutes = routesSource.split('\n').filter((line) => /apiRouter\.\w+\('\/admin\/hero-/.test(line));
-    expect(adminRoutes.length).toBe(10);
+    expect(adminRoutes.length).toBe(11);
     for (const line of adminRoutes) expect(line).toContain('authorize(UserRole.ADMIN)');
+  });
+});
+
+describe('hero product picker', () => {
+  it('has its own marketing:manage route, registered before the :id routes', () => {
+    const route = "apiRouter.get('/admin/hero-slides/products', authenticate, authorize(UserRole.ADMIN)";
+    expect(routesSource).toContain(route);
+    expect(routesSource.indexOf(route)).toBeLessThan(routesSource.indexOf("apiRouter.put('/admin/hero-slides/:id'"));
+    const fn = serviceSource.slice(serviceSource.indexOf('export async function heroProductOptions'));
+    expect(fn.slice(0, fn.indexOf('\n}\n'))).toContain('await adminAccess(userId, PERMISSION)');
+  });
+
+  it('lists products of every sellable vendor, not only the house catalog', () => {
+    const fn = serviceSource.slice(serviceSource.indexOf('export async function heroProductOptions'));
+    const body = fn.slice(0, fn.indexOf('\n}\n'));
+    expect(body).toContain('vendor: sellableVendorWhere(storePolicy)');
+    expect(body).not.toContain('requireHouseVendor');
+    expect(body).toContain("lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED }");
   });
 });

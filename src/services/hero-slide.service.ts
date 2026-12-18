@@ -1,4 +1,4 @@
-import { HeroSlideStatus, type HeroSlideTheme, type Prisma } from '../generated/prisma/client.js';
+import { HeroSlideStatus, ProductLifecycleStatus, type HeroSlideTheme, type Prisma } from '../generated/prisma/client.js';
 import { prisma } from '../db/prisma.js';
 import { storePolicy } from '../config/store.js';
 import { ApiError } from '../utils/api-error.js';
@@ -175,6 +175,51 @@ export async function listAdminHeroSlides(userId: string, includeArchived = fals
     include: slideInclude,
   });
   return adminViews(records);
+}
+
+/** Most products the hero product picker lists at once; the admin narrows with `q`. */
+export const HERO_PRODUCT_OPTIONS_LIMIT = 200;
+
+/**
+ * Products an admin can put in the carousel: every non-archived product of a
+ * sellable vendor, newest first, with what the picker and preview need. It is
+ * gated on marketing:manage like the rest of the carousel, so a marketing
+ * admin does not need the catalog permission (or a house vendor) to pick one.
+ */
+export async function heroProductOptions(userId: string, query?: string) {
+  await adminAccess(userId, PERMISSION);
+  const q = query?.trim();
+  const products = await prisma.product.findMany({
+    where: {
+      lifecycleStatus: { not: ProductLifecycleStatus.ARCHIVED },
+      vendor: sellableVendorWhere(storePolicy),
+      ...(q
+        ? { OR: [
+          { name: { contains: q, mode: 'insensitive' as const } },
+          { variants: { some: { sku: { contains: q, mode: 'insensitive' as const } } } },
+        ] }
+        : {}),
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: HERO_PRODUCT_OPTIONS_LIMIT,
+    select: {
+      id: true, name: true, slug: true, minPrice: true, isPublished: true,
+      category: { select: { name: true, nameHi: true } },
+      media: { orderBy: [{ isCover: 'desc' }, { sortOrder: 'asc' }], take: 1, select: { url: true } },
+      variants: { where: { isActive: true }, select: { sku: true, stock: true } },
+    },
+  });
+  return products.map((product) => ({
+    id: product.id,
+    name: product.name,
+    slug: product.slug,
+    minPrice: product.minPrice.toString(),
+    isPublished: product.isPublished,
+    inStock: product.variants.some((variant) => variant.stock > 0),
+    coverUrl: product.media[0]?.url ?? null,
+    category: product.category,
+    skus: product.variants.map((variant) => variant.sku),
+  }));
 }
 
 export async function presignHeroImage(userId: string, input: { fileName: string; mimeType: string; size: number }) {
