@@ -512,6 +512,7 @@ model Product {
   dailyAnalytics   ProductDailyAggregate[]
   healthSnapshots  ProductHealthSnapshot[]
   reviews          Review[]
+  heroSlides       HeroSlide[]
 
   @@index([isPublished, district, weeklyHaatDay])
   @@index([categoryId, isPublished, minPrice])
@@ -1816,4 +1817,60 @@ model LeadActivity {
 
   @@index([leadId, createdAt])
   @@map("lead_activities")
+}
+
+enum HeroSlideStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum HeroSlideTheme {
+  FOREST
+  CLAY
+  SAND
+  CHARCOAL
+}
+
+/// One product slide in the homepage hero carousel, managed from the admin dashboard.
+model HeroSlide {
+  id             String          @id @default(cuid())
+  productId      String          @map("product_id")
+  eyebrowEn      String?         @map("eyebrow_en") @db.VarChar(40)
+  eyebrowHi      String?         @map("eyebrow_hi") @db.VarChar(40)
+  titleEn        String?         @map("title_en") @db.VarChar(70)
+  titleHi        String?         @map("title_hi") @db.VarChar(70)
+  backdropWordEn String?         @map("backdrop_word_en") @db.VarChar(24)
+  backdropWordHi String?         @map("backdrop_word_hi") @db.VarChar(24)
+  /// Transparent cut-out. Null means the product cover photo is used.
+  imageObjectKey String?         @map("image_object_key")
+  imageUrl       String?         @map("image_url")
+  imageAltText   String?         @map("image_alt_text") @db.VarChar(200)
+  theme          HeroSlideTheme  @default(FOREST)
+  displayOrder   Int             @default(0) @map("display_order")
+  status         HeroSlideStatus @default(DRAFT)
+  startsAt       DateTime?       @map("starts_at")
+  endsAt         DateTime?       @map("ends_at")
+  publishedAt    DateTime?       @map("published_at")
+  publishedById  String?         @map("published_by_id")
+  createdById    String          @map("created_by_id")
+  updatedById    String?         @map("updated_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([status, displayOrder])
+  @@index([productId])
+  @@map("hero_slides")
+}
+
+/// Singleton row, id = "homepage".
+model HeroCarouselSettings {
+  id          String   @id
+  enabled     Boolean  @default(true)
+  autoplayMs  Int      @default(6000) @map("autoplay_ms")
+  updatedById String?  @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("hero_carousel_settings")
 }
